@@ -37,6 +37,9 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [dragOver, setDragOver] = useState(false)
+  const [stageStartMode, setStageStartMode] = useState<'design' | 'simulate'>(
+    'design',
+  )
   const fileRef = useRef<HTMLInputElement | null>(null)
 
   // Restore any saved project on first load.
@@ -141,6 +144,7 @@ export default function App() {
     setError(null)
     try {
       const img = await loadImageFile(file)
+      setStageStartMode('design')
       setImage(img)
       backToBag()
     } catch {
@@ -152,6 +156,7 @@ export default function App() {
 
   const handleReset = async () => {
     if (!window.confirm('Start over? This clears the photo and the outlined bag.')) return
+    setStageStartMode('design')
     reset()
     backToBag()
     await clearStorage()
@@ -175,6 +180,7 @@ export default function App() {
         img,
         EXAMPLE_IMAGE_SIZE,
       )
+      setStageStartMode('simulate')
       hydrate({
         polygon: example.polygon,
         calibration: example.calibration,
@@ -211,12 +217,9 @@ export default function App() {
     <div className="app">
       <header className="app-header">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            FB
-          </span>
           <div>
             <h1>Frame Bag Generator</h1>
-            <p>Trace a bag profile on a side-on photo to get real-world dimensions.</p>
+            <p>Design your own frame bag. Get a printable pattern and a customized assembly guide</p>
           </div>
         </div>
         <div className="header-actions">
@@ -276,7 +279,10 @@ export default function App() {
           }}
         >
           {image ? (
-            <TraceStage onReplacePhoto={() => fileRef.current?.click()} />
+            <TraceStage
+              onReplacePhoto={() => fileRef.current?.click()}
+              initialMode={stageStartMode}
+            />
           ) : (
             <div className="empty">
               <div className="empty-card">

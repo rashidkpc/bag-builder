@@ -425,6 +425,28 @@ describe('buildPatternDocument', () => {
     expect(velcroBom?.detail).toContain('placed at V1')
   })
 
+  it('uses a custom lace-on target spacing', () => {
+    const result = build([
+      {
+        id: 'lace',
+        kind: 'lace-on',
+        points: [{ x: 50, y: 100 }],
+        spacingMm: 120,
+      },
+    ])
+    const main = named(pieces(result), 'Main panel')!
+    const lacePlacement = main.placements.find(
+      (placement) => placement.id === 'L1',
+    )!
+    expect(lacePlacement.detail).toContain('target 120 mm')
+
+    if (!result.ok) throw new Error('expected pattern')
+    const laceBom = result.document.bom.find(
+      (item) => item.name === 'Lace-on webbing tabs',
+    )!
+    expect(laceBom.detail).toContain('Target 120 mm')
+  })
+
   it('adds optional hardware, zipper, garage and split steps in order', () => {
     const result = build(
       [

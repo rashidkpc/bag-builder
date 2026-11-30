@@ -122,6 +122,50 @@ describe('FeaturesPanel body editor', () => {
     expect(screen.getByText('Perimeter strip join')).toBeTruthy()
   })
 
+  it('shows and edits the lace-on target spacing', () => {
+    useProjectStore.setState({
+      features: [
+        {
+          id: 'lace-1',
+          kind: 'lace-on',
+          points: [{ x: 50, y: 0 }],
+          spacingMm: 75,
+        },
+      ],
+      editingTarget: { kind: 'feature', id: 'lace-1' },
+    })
+
+    render(<FeaturesPanel />)
+
+    const input = screen.getByLabelText('Target spacing (mm)') as HTMLInputElement
+    expect(input.value).toBe('75')
+    expect(screen.getByText(/may shift slightly/i)).toBeTruthy()
+
+    fireEvent.change(input, { target: { value: '100' } })
+    expect(useProjectStore.getState().features[0].spacingMm).toBe(100)
+  })
+
+  it('shows only the zipper distance from the edge in the feature list', () => {
+    useProjectStore.setState({
+      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 50 },
+      editingTarget: null,
+      features: [
+        {
+          id: 'zip-1',
+          kind: 'zipper',
+          points: [],
+          insetMm: 25.4,
+          widthMm: 33.3,
+        },
+      ],
+    })
+
+    render(<FeaturesPanel />)
+
+    expect(screen.getByText('25 mm from edge')).toBeTruthy()
+    expect(screen.queryByText(/13 mm wide/)).toBeNull()
+  })
+
   it('shows and edits the fabric tabs at each end of the zipper', () => {
     useProjectStore.setState({
       features: [

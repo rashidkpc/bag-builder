@@ -93,6 +93,11 @@ export interface BagFeature {
    */
   widthMm?: number
   /**
+   * Lace-on only: target centre-to-centre tab spacing in mm. Defaults to
+   * `LACE_TARGET_SPACING_MM`; the actual spacing is fitted to the edge.
+   */
+  spacingMm?: number
+  /**
    * Zipper only: fabric tab length sewn to each end, in mm. Defaults to
    * `ZIPPER_END_FABRIC_MM` when a saved zipper lacks it.
    */

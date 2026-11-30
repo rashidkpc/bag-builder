@@ -76,6 +76,7 @@ interface LaceGuideData {
   point: Pt
   layout: LaceOnLayout
   detail: string
+  targetSpacingMm: number
   cordLengthMm: number
   markId?: string
   stationMm?: number
@@ -398,10 +399,11 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         x: feature.points[0].x * mmPerPx,
         y: feature.points[0].y * mmPerPx,
       }
+      const targetSpacing = feature.spacingMm ?? LACE_TARGET_SPACING_MM
       const laceLayout = laceOnLayout(polygonMm, point, {
         margin: LACE_MARGIN_MM,
         tabWidth: LACE_TAB_WIDTH_MM,
-        targetSpacing: LACE_TARGET_SPACING_MM,
+        targetSpacing,
         depth: LACE_TAB_WIDTH_MM,
       })
       if (!laceLayout) continue
@@ -413,7 +415,8 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
       laceData.push({
         point,
         layout: laceLayout,
-        detail: `${laceLayout.tabs.length} tabs · ${roundMm(laceLayout.spacing)} mm centre-to-centre`,
+        detail: `${laceLayout.tabs.length} tabs · target ${roundMm(targetSpacing)} mm, actual ${roundMm(laceLayout.spacing)} mm centre-to-centre`,
+        targetSpacingMm: targetSpacing,
         cordLengthMm,
       })
     }
@@ -734,7 +737,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
             ? 'Lace-on webbing tabs'
             : `Lace-on webbing tabs ${index + 1}`,
         quantity: totalTabs,
-        detail: `${roundMm(LACE_TAB_LENGTH_MM)} mm long × ${roundMm(LACE_TAB_WIDTH_MM)} mm wide each; ${tabsPerPanel} per side panel (${totalTabs} total). Need ${roundMm(webbingLengthMm)} mm of webbing, cut into ${totalTabs} × ${roundMm(LACE_TAB_LENGTH_MM)} mm pieces. Fold each in half to a ${roundMm(LACE_TAB_LOOP_MM)} mm loop; ${SA} mm seam allowance leaves a ${roundMm(LACE_TAB_LOOP_MM - SA)} mm loop for the lace. ${roundMm(data.layout.spacing)} mm centre-to-centre${data.markId ? `, placed at ${data.markId}` : ''}.`,
+        detail: `${roundMm(LACE_TAB_LENGTH_MM)} mm long × ${roundMm(LACE_TAB_WIDTH_MM)} mm wide each; ${tabsPerPanel} per side panel (${totalTabs} total). Need ${roundMm(webbingLengthMm)} mm of webbing, cut into ${totalTabs} × ${roundMm(LACE_TAB_LENGTH_MM)} mm pieces. Fold each in half to a ${roundMm(LACE_TAB_LOOP_MM)} mm loop; ${SA} mm seam allowance leaves a ${roundMm(LACE_TAB_LOOP_MM - SA)} mm loop for the lace. Target ${roundMm(data.targetSpacingMm)} mm, actual ${roundMm(data.layout.spacing)} mm centre-to-centre${data.markId ? `, placed at ${data.markId}` : ''}.`,
       })
       bom.push({
         name: laceData.length === 1 ? 'Lace cord' : `Lace cord ${index + 1}`,

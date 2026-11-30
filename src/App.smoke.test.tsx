@@ -54,6 +54,9 @@ describe('App', () => {
     expect(
       await screen.findByRole('button', { name: 'Get the Pattern' }),
     ).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Simulate' }).className,
+    ).toContain('active')
     const state = useProjectStore.getState()
     expect(state.polygon).toHaveLength(6)
     expect(state.polygon[0].x).toBeCloseTo(622.65, 1)

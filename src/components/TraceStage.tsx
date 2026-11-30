@@ -119,7 +119,13 @@ function roundedPath(points: Pt[], radius: number, sharpIndices: number[] = []):
   return d
 }
 
-export function TraceStage({ onReplacePhoto }: { onReplacePhoto?: () => void }) {
+export function TraceStage({
+  onReplacePhoto,
+  initialMode = 'design',
+}: {
+  onReplacePhoto?: () => void
+  initialMode?: 'design' | 'simulate'
+}) {
   const image = useProjectStore((s) => s.image)
   const polygon = useProjectStore((s) => s.polygon)
   const calibration = useProjectStore((s) => s.calibration)
@@ -166,9 +172,13 @@ export function TraceStage({ onReplacePhoto }: { onReplacePhoto?: () => void }) 
   const [featureHover, setFeatureHover] = useState<Pt | null>(null)
   const [featureError, setFeatureError] = useState<string | null>(null)
   const [selectedColorKey, setSelectedColorKey] = useState<string | null>(null)
-  const [mode, setMode] = useState<'design' | 'simulate'>('design')
+  const [mode, setMode] = useState<'design' | 'simulate'>(initialMode)
+  const restoreSimulateRef = useRef(false)
   const simulate = mode === 'simulate'
   const editingBody = editingTarget?.kind === 'body'
+  const editingFeature =
+    editingTarget?.kind === 'feature' || pendingFeature != null
+  const editingInStage = editingBody || editingFeature
   const zipperFeature = features.find((feature) => feature.kind === 'zipper') ?? null
   const editingZipper =
     editingTarget?.kind === 'feature' &&
@@ -177,6 +187,7 @@ export function TraceStage({ onReplacePhoto }: { onReplacePhoto?: () => void }) 
   const canPickColor = !pendingFeature && (simulate || !editingBody)
 
   const setModeSafe = (next: 'design' | 'simulate') => {
+    restoreSimulateRef.current = false
     if (next === 'simulate' && pendingFeature) cancelFeature()
     setMode(next)
   }
@@ -326,10 +337,21 @@ export function TraceStage({ onReplacePhoto }: { onReplacePhoto?: () => void }) 
     setHover(null)
   }, [editingBody])
 
-  // Starting a feature while simulating switches back to design.
+  // Editing the body or a feature always happens in design mode. Restore
+  // simulate mode when the editor closes, unless the user chose a mode manually.
   useEffect(() => {
-    if (pendingFeature && mode === 'simulate') setMode('design')
-  }, [pendingFeature, mode])
+    if (editingInStage) {
+      if (mode === 'simulate') {
+        restoreSimulateRef.current = true
+        setMode('design')
+      }
+      return
+    }
+    if (restoreSimulateRef.current) {
+      restoreSimulateRef.current = false
+      setMode('simulate')
+    }
+  }, [editingInStage, mode])
 
   const screenToWorld = (clientX: number, clientY: number) => {
     const el = svgRef.current
@@ -392,10 +414,15 @@ export function TraceStage({ onReplacePhoto }: { onReplacePhoto?: () => void }) 
         const edgeA = polygon[hit.edge]
         const edgeB = polygon[(hit.edge + 1) % polygon.length]
         const mid = { x: (edgeA.x + edgeB.x) / 2, y: (edgeA.y + edgeB.y) / 2 }
+        const spacingMm =
+          pendingFeature.editId != null
+            ? (features.find((feature) => feature.id === pendingFeature.editId)
+                ?.spacingMm ?? LACE_TARGET_SPACING_MM)
+            : LACE_TARGET_SPACING_MM
         const params = {
           margin: LACE_MARGIN_MM / mmPerPxNow,
           tabWidth: LACE_TAB_WIDTH_MM / mmPerPxNow,
-          targetSpacing: LACE_TARGET_SPACING_MM / mmPerPxNow,
+          targetSpacing: spacingMm / mmPerPxNow,
           depth: LACE_TAB_WIDTH_MM / mmPerPxNow,
         }
         if (!laceOnLayout(polygon, mid, params)) {
@@ -702,15 +729,27 @@ export function TraceStage({ onReplacePhoto }: { onReplacePhoto?: () => void }) 
           depth: LACE_TAB_WIDTH_MM / mmPerPx,
         }
       : null
+  const pendingLaceSpacingMm =
+    pendingFeature?.kind === 'lace-on' && pendingFeature.editId
+      ? (features.find((feature) => feature.id === pendingFeature.editId)
+          ?.spacingMm ?? LACE_TARGET_SPACING_MM)
+      : LACE_TARGET_SPACING_MM
+  const lacePreviewParams =
+    laceParamsPx && mmPerPx
+      ? {
+          ...laceParamsPx,
+          targetSpacing: pendingLaceSpacingMm / mmPerPx,
+        }
+      : null
   const laceHoverHit =
     pendingFeature?.kind === 'lace-on' && featureHover
       ? nearestOnBoundary(polygon, featureHover)
       : null
   const lacePreview =
     laceHoverHit &&
-    laceParamsPx &&
+    lacePreviewParams &&
     !edgeHasConflict(laceHoverHit.edge, pendingFeature?.editId)
-      ? laceOnLayout(polygon, laceHoverHit.point, laceParamsPx)
+      ? laceOnLayout(polygon, laceHoverHit.point, lacePreviewParams)
       : null
   const hydrationPreview =
     pendingFeature?.kind === 'hydration-port' && featureHover ? featureHover : null
@@ -1305,8 +1344,12 @@ export function TraceStage({ onReplacePhoto }: { onReplacePhoto?: () => void }) 
               }
 
               if (feature.kind === 'lace-on') {
-                if (!laceParamsPx || feature.points.length < 1) return null
-                const layout = laceOnLayout(polygon, feature.points[0], laceParamsPx)
+                if (!laceParamsPx || mmPerPx == null || feature.points.length < 1) return null
+                const layout = laceOnLayout(polygon, feature.points[0], {
+                  ...laceParamsPx,
+                  targetSpacing:
+                    (feature.spacingMm ?? LACE_TARGET_SPACING_MM) / mmPerPx,
+                })
                 if (!layout) return null
                 const tabsColor = featureColor(feature)
                 const laceColor = pieceColor(laceCordColorKey(feature.id))
@@ -1772,7 +1815,7 @@ export function TraceStage({ onReplacePhoto }: { onReplacePhoto?: () => void }) 
                 : 'Click to add a point · drag to move · right-click to delete · click Done in the sidebar when finished · space/middle-drag to pan'
               : editingZipper
                 ? 'Drag the zipper line up or down to change its inset · click Done when finished'
-                : 'Click any piece or feature on the bag in the photo to change its colour. For lace-on tabs, click the lace or a tab to colour them separately. Pan with space/middle-drag, scroll to zoom.'}
+                : 'Click any piece to change its color'}
         </div>
       )}
 

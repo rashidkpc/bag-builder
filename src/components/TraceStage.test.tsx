@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { TraceStage } from './TraceStage'
 import { useProjectStore } from '../store/project'
 import { DEFAULT_COLORS, PANEL_KEY } from '../patternColors'
@@ -71,5 +71,60 @@ describe('TraceStage colour editing', () => {
     expect(screen.getByLabelText('Colour for Side panel')).toBeTruthy()
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByLabelText('Colour for Side panel')).toBeNull()
+  })
+
+  it('switches to design while editing a feature and restores simulate afterward', () => {
+    useProjectStore.setState({
+      features: [
+        {
+          id: 'velcro-1',
+          kind: 'velcro-strap',
+          points: [{ x: 50, y: 10 }],
+          widthMm: 50.8,
+        },
+      ],
+    })
+    render(<TraceStage />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Simulate' }))
+    expect(
+      screen.getByRole('button', { name: 'Simulate' }).className,
+    ).toContain('active')
+
+    act(() => {
+      useProjectStore.getState().startEdit('velcro-1')
+    })
+    expect(
+      screen.getByRole('button', { name: 'Design' }).className,
+    ).toContain('active')
+    expect(
+      screen.getByRole('button', { name: 'Simulate' }).className,
+    ).not.toContain('active')
+
+    act(() => {
+      useProjectStore.getState().stopEdit()
+    })
+    expect(
+      screen.getByRole('button', { name: 'Simulate' }).className,
+    ).toContain('active')
+  })
+
+  it('switches to design while editing the bag body and restores simulate afterward', () => {
+    render(<TraceStage />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Simulate' }))
+    act(() => {
+      useProjectStore.getState().startEditBody()
+    })
+    expect(
+      screen.getByRole('button', { name: 'Design' }).className,
+    ).toContain('active')
+
+    act(() => {
+      useProjectStore.getState().stopEdit()
+    })
+    expect(
+      screen.getByRole('button', { name: 'Simulate' }).className,
+    ).toContain('active')
   })
 })

@@ -118,6 +118,7 @@ export function FeaturesPanel() {
   const addZipper = useProjectStore((s) => s.addZipper)
   const setVelcroWidth = useProjectStore((s) => s.setVelcroWidth)
   const setFeatureWidth = useProjectStore((s) => s.setFeatureWidth)
+  const setFeatureSpacing = useProjectStore((s) => s.setFeatureSpacing)
   const setZipperInset = useProjectStore((s) => s.setZipperInset)
   const setZipperWidth = useProjectStore((s) => s.setZipperWidth)
   const setZipperEndFabric = useProjectStore((s) => s.setZipperEndFabric)
@@ -224,12 +225,13 @@ export function FeaturesPanel() {
 
   const featureMeta = (feature: BagFeature) => {
     if (feature.kind === 'zipper') {
-      return `${Math.round(effectiveZipperInsetMm(feature))} mm · ${round1(
-        zipperVisibleWidthOf(feature),
-      )} mm wide`
+      return `${Math.round(effectiveZipperInsetMm(feature))} mm from edge`
     }
     if (feature.kind === 'velcro-strap') {
       return `${round1(feature.widthMm ?? velcroWidthMm)} mm`
+    }
+    if (feature.kind === 'lace-on') {
+      return `${round1(feature.spacingMm ?? LACE_TARGET_SPACING_MM)} mm target`
     }
     if (feature.kind === 'hydration-port') {
       return `${HYDRATION_PORT_OVERLAP_MM} mm overlap`
@@ -443,16 +445,38 @@ export function FeaturesPanel() {
       )
     }
 
+    const targetSpacing = feature.spacingMm ?? LACE_TARGET_SPACING_MM
     const layout =
-      laceParamsPx && feature.points.length >= 1
-        ? laceOnLayout(polygon, feature.points[0], laceParamsPx)
+      laceParamsPx && mmPerPx && feature.points.length >= 1
+        ? laceOnLayout(polygon, feature.points[0], {
+            ...laceParamsPx,
+            targetSpacing: targetSpacing / mmPerPx,
+          })
         : null
     const tabCount = layout?.tabs.length ?? 0
     return (
       <>
+        <label className="field">
+          <span>Target spacing (mm)</span>
+          <input
+            type="number"
+            min={Math.ceil(LACE_TAB_WIDTH_MM) + 1}
+            step={1}
+            value={round1(targetSpacing)}
+            onChange={(e) =>
+              setFeatureSpacing(feature.id, Number(e.target.value))
+            }
+          />
+        </label>
+        <p className="hint">
+          Target centre-to-centre spacing. The actual spacing may shift slightly
+          so the tabs fit the edge evenly.
+        </p>
         <p className="readout">
-          {tabCount > 0
-            ? `${tabCount} tab${tabCount === 1 ? '' : 's'} · about ${Math.round(LACE_TARGET_SPACING_MM)} mm apart`
+          {layout
+            ? `${tabCount} tab${tabCount === 1 ? '' : 's'} · actual ${round1(
+                layout.spacing,
+              )} mm apart`
             : 'Tabs fit to the selected edge.'}
         </p>
         <p className="hint">Select a different edge to move the tabs.</p>
@@ -487,8 +511,10 @@ export function FeaturesPanel() {
           )}
           {pending.kind === 'lace-on' && (
             <p className="hint">
-              3/4 in webbing, about 75 mm apart, 1/2 in from each end. Edges with velcro or another
-              lace-on can't be used.
+              3/4 in webbing, {Math.round(LACE_TARGET_SPACING_MM)} mm target
+              centre-to-centre spacing, 1/2 in from each end. The actual spacing
+              may shift slightly so the tabs fit the edge evenly. Edges with
+              velcro or another lace-on can't be used.
             </p>
           )}
           {pending.kind === 'hydration-port' && (

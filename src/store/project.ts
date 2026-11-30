@@ -11,6 +11,7 @@ import type {
 } from '../model'
 import type { Pt } from '../geometry/types'
 import { topMostEdgeIndex } from '../geometry/polygon'
+import { LACE_TARGET_SPACING_MM, LACE_TAB_WIDTH_MM } from '../geometry/lace'
 import {
   ZIPPER_END_FABRIC_MM,
   ZIPPER_INSET_MM,
@@ -236,6 +237,8 @@ interface ProjectStore {
   setZipperEndFabric: (id: string, endFabricMm: number) => void
   /** Set the width of a single velcro strap, in mm. */
   setFeatureWidth: (id: string, widthMm: number) => void
+  /** Set the target centre-to-centre spacing of a lace-on feature, in mm. */
+  setFeatureSpacing: (id: string, spacingMm: number) => void
   hydrate: (data: Partial<StoredProject> & { image?: ImageInfo | null }) => void
   reset: () => void
 }
@@ -721,6 +724,21 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         ...nextHistory(s, `feature-width:${id}`),
         features: s.features.map((f) =>
           f.id === id && f.kind === 'velcro-strap' ? { ...f, widthMm: width } : f,
+        ),
+      }
+    }),
+
+  setFeatureSpacing: (id, spacingMm) =>
+    set((s) => {
+      if (!Number.isFinite(spacingMm)) return {}
+      const spacing = Math.max(LACE_TAB_WIDTH_MM + 0.5, spacingMm)
+      const feature = s.features.find((f) => f.id === id && f.kind === 'lace-on')
+      const current = feature?.spacingMm ?? LACE_TARGET_SPACING_MM
+      if (!feature || current === spacing) return {}
+      return {
+        ...nextHistory(s, `feature-spacing:${id}`),
+        features: s.features.map((f) =>
+          f.id === id && f.kind === 'lace-on' ? { ...f, spacingMm: spacing } : f,
         ),
       }
     }),
