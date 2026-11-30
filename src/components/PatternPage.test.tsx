@@ -112,15 +112,30 @@ describe('PatternPage', () => {
     expect(screen.queryByLabelText('Mirror splits to far side')).toBeNull()
   })
 
-  it('offers A4 and Letter PDF export', () => {
+  it('opens the export modal and shows rotation optimization for A0/A1', () => {
     render(<PatternPage onBack={() => {}} />)
 
-    const pageSize = screen.getByLabelText('PDF page size') as HTMLSelectElement
-    expect(pageSize.value).toBe('a4')
-    fireEvent.change(pageSize, { target: { value: 'letter' } })
-    expect(pageSize.value).toBe('letter')
+    fireEvent.click(screen.getByRole('button', { name: 'Pattern PDF' }))
+    expect(
+      screen.getByRole('dialog', { name: 'Export pattern' }),
+    ).toBeTruthy()
+    expect(
+      (screen.getByLabelText('A4') as HTMLInputElement).checked,
+    ).toBe(true)
+    expect(screen.queryByLabelText('Rotation optimization')).toBeNull()
 
-    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('A1'))
+    expect(screen.getByLabelText('Rotation optimization')).toBeTruthy()
+    expect(screen.getByText(/weave alignment/i)).toBeTruthy()
+
+    fireEvent.click(screen.getByLabelText('A0'))
+    expect(screen.getByLabelText('Rotation optimization')).toBeTruthy()
+
+    fireEvent.click(screen.getByLabelText('A4'))
+    expect(screen.queryByLabelText('Rotation optimization')).toBeNull()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Export pattern' })).toBeNull()
   })
 
   it('warns when the bag has no attachment mechanism', () => {

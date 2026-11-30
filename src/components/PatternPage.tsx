@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useProjectStore } from '../store/project'
 import { useUnits } from '../store/units'
 import { usePatternDocument } from '../pattern/usePatternDocument'
@@ -32,17 +33,57 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
       feature.points.length >= 1,
   )
   const [pageSize, setPageSize] = useState<PdfPageSize>('a4')
+  const [rotationOptimization, setRotationOptimization] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
+  const [pdfModule, setPdfModule] = useState<
+    typeof import('../pattern/patternPdf') | null
+  >(null)
+  const exportSizes: { id: PdfPageSize; label: string }[] = [
+    { id: 'a4', label: 'A4' },
+    { id: 'letter', label: 'US Letter' },
+    { id: 'a1', label: 'A1' },
+    { id: 'a0', label: 'A0' },
+  ]
 
-  const handleDownloadPdf = async () => {
-    if (!result.ok || exporting) return
+  useEffect(() => {
+    if (!exportOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setExportOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [exportOpen])
+
+  useEffect(() => {
+    if (!exportOpen) return
+    let alive = true
+    void import('../pattern/patternPdf')
+      .then((module) => {
+        if (alive) setPdfModule(module)
+      })
+      .catch(() => {
+        if (alive) setExportError('Could not load the PDF generator.')
+      })
+    return () => {
+      alive = false
+    }
+  }, [exportOpen])
+
+  const handleDownloadPdf = () => {
+    if (!result.ok || exporting || !pdfModule) return
     const patternDocument = result.document
     setExporting(true)
     setExportError(null)
     try {
-      const { buildPatternPdf } = await import('../pattern/patternPdf')
-      const blob = buildPatternPdf(patternDocument, pageSize, units)
+      const blob = pdfModule.buildPatternPdf(
+        patternDocument,
+        pageSize,
+        units,
+        rotationOptimization &&
+          (pageSize === 'a0' || pageSize === 'a1'),
+      )
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -51,6 +92,7 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
       link.click()
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setExportOpen(false)
     } catch (error) {
       setExportError(
         error instanceof Error ? error.message : 'Could not generate the PDF.',
@@ -81,31 +123,12 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
                 Mirror splits to far side
               </label>
             )}
-            <label className="pattern-toggle">
-              PDF page size
-              <select
-                value={pageSize}
-                onChange={(e) => setPageSize(e.target.value as PdfPageSize)}
-                disabled={exporting}
-              >
-                <option value="a4">A4</option>
-                <option value="letter">US Letter</option>
-                <option value="a1">A1</option>
-                <option value="a0">A0</option>
-              </select>
-            </label>
             <button
               type="button"
               className="btn primary"
-              onClick={() => void handleDownloadPdf()}
+              onClick={() => setExportOpen(true)}
               disabled={!result.ok || exporting}
-              title={`Pattern pages with a ${formatLength(
-                10,
-                units,
-              )} printer margin and ${formatLength(
-                10,
-                units,
-              )} tile overlap. Print at 100% actual size.`}
+              title="Choose a page size and download the pattern."
             >
               <svg
                 className="btn-icon"
@@ -122,16 +145,10 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
                   strokeLinejoin="round"
                 />
               </svg>
-              {exporting ? 'Preparing…' : 'Download PDF'}
+              Pattern PDF
             </button>
           </div>
         </header>
-
-        {exportError && (
-          <p className="pattern-export-error" role="alert">
-            {exportError}
-          </p>
-        )}
 
         {!result.ok ? (
           <section className="pattern-empty panel">
@@ -264,6 +281,105 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
           </>
         )}
       </div>
+
+      {exportOpen &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setExportOpen(false)
+            }}
+          >
+          <div
+            className="export-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="export-modal-title"
+          >
+            <div className="export-modal-head">
+              <h2 id="export-modal-title">Export pattern</h2>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setExportOpen(false)}
+                aria-label="Close export dialog"
+              >
+                ×
+              </button>
+            </div>
+
+            <fieldset className="export-size-fieldset">
+              <legend>Page size</legend>
+              <div className="export-size-options">
+                {exportSizes.map((option) => (
+                  <label
+                    key={option.id}
+                    className={`export-size-option${
+                      pageSize === option.id ? ' is-selected' : ''
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="export-size"
+                      value={option.id}
+                      checked={pageSize === option.id}
+                      onChange={() => setPageSize(option.id)}
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            {(pageSize === 'a0' || pageSize === 'a1') && (
+              <div className="export-rotation">
+                <label className="export-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={rotationOptimization}
+                    onChange={(e) => setRotationOptimization(e.target.checked)}
+                    aria-describedby="rotation-hint"
+                  />
+                  <span>Rotation optimization</span>
+                </label>
+                <p className="hint" id="rotation-hint">
+                  Improves packing efficiency at the cost of not maintaining
+                  weave alignment.
+                </p>
+              </div>
+            )}
+
+            {exportError && (
+              <p className="pattern-export-error" role="alert">
+                {exportError}
+              </p>
+            )}
+
+            <div className="export-modal-actions">
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setExportOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => handleDownloadPdf()}
+                disabled={exporting || !pdfModule}
+              >
+                {exporting
+                  ? 'Preparing…'
+                  : pdfModule
+                    ? 'Pattern PDF'
+                    : 'Loading…'}
+              </button>
+            </div>
+          </div>
+        </div>,
+          document.body,
+        )}
     </div>
   )
 }

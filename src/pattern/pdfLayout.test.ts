@@ -133,6 +133,15 @@ describe('PDF pattern layout', () => {
     }
   })
 
+  it('uses rotation optimization only when requested', () => {
+    const first = { ...pieceOfSize('first', 380, 280), color: '#000000' }
+    const second = { ...pieceOfSize('second', 280, 380), color: '#000000' }
+    const doc = documentOf([first, second])
+
+    expect(planPatternPdf(doc, 'a1', false).totalPages).toBe(2)
+    expect(planPatternPdf(doc, 'a1', true).totalPages).toBe(1)
+  })
+
   it('uses landscape automatically when it reduces the tile count', () => {
     const plan = planPatternPdf(build(), 'a4')
     expect(plan.totalPages).toBe(27)

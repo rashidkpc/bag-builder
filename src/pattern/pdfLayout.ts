@@ -279,6 +279,7 @@ function packedTile(
 function planPackedGroup(
   pieces: PatternPiece[],
   spec: PdfPageSpec,
+  allowRotation: boolean,
 ): { pages: PackedPage[]; oversized: PatternPiece[] } {
   const layout = printableArea(spec, 'landscape')
   const pages: PackedPage[] = []
@@ -293,10 +294,13 @@ function planPackedGroup(
 
   for (const piece of ordered) {
     const bounds = printBounds(piece)
-    const orientations = [
-      { width: bounds.width, height: bounds.height },
-      { width: bounds.height, height: bounds.width },
-    ].filter(
+    const options = allowRotation
+      ? [
+          { width: bounds.width, height: bounds.height },
+          { width: bounds.height, height: bounds.width },
+        ]
+      : [{ width: bounds.width, height: bounds.height }]
+    const orientations = options.filter(
       (option) =>
         option.width <= layout.width && option.height <= layout.height,
     )
@@ -347,7 +351,11 @@ function planPackedGroup(
   return { pages, oversized }
 }
 
-function planPackedPdf(document: PatternDocument, spec: PdfPageSpec): PatternPdfPlan {
+function planPackedPdf(
+  document: PatternDocument,
+  spec: PdfPageSpec,
+  allowRotation: boolean,
+): PatternPdfPlan {
   const groups = new Map<string, PatternPiece[]>()
   for (const piece of document.pieces) {
     const color = piece.color ?? '#6b7280'
@@ -358,7 +366,11 @@ function planPackedPdf(document: PatternDocument, spec: PdfPageSpec): PatternPdf
 
   const pages: PackedPage[] = []
   for (const pieces of groups.values()) {
-    const { pages: packed, oversized } = planPackedGroup(pieces, spec)
+    const { pages: packed, oversized } = planPackedGroup(
+      pieces,
+      spec,
+      allowRotation,
+    )
     pages.push(...packed)
     for (const piece of oversized) {
       for (const tile of tiledPieceTiles(piece, spec)) {
@@ -394,10 +406,11 @@ function planPackedPdf(document: PatternDocument, spec: PdfPageSpec): PatternPdf
 export function planPatternPdf(
   document: PatternDocument,
   pageSize: PdfPageSize,
+  allowRotation = false,
 ): PatternPdfPlan {
   const spec = PDF_PAGE_SPECS[pageSize]
   if (pageSize === 'a0' || pageSize === 'a1') {
-    return planPackedPdf(document, spec)
+    return planPackedPdf(document, spec, allowRotation)
   }
   return planTiledPdf(document, spec)
 }

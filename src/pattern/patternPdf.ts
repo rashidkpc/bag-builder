@@ -309,8 +309,9 @@ export function buildPatternPdf(
   document: PatternDocument,
   pageSize: PdfPageSize,
   units: UnitSystem = 'metric',
+  allowRotation = false,
 ): Blob {
-  const plan = planPatternPdf(document, pageSize)
+  const plan = planPatternPdf(document, pageSize, allowRotation)
   const spec = PDF_PAGE_SPECS[pageSize]
   const firstPage = plan.pages[0]
   const pdf = new jsPDF({
