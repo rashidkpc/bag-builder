@@ -208,6 +208,9 @@ function mirrorPiece(piece: PatternPiece, axisX: number): PatternPiece {
       ...notch,
       point: mirrorPoint(notch.point, axisX),
       direction: { x: -notch.direction.x, y: notch.direction.y },
+      cornerDirection: notch.cornerDirection
+        ? { x: -notch.cornerDirection.x, y: notch.cornerDirection.y }
+        : undefined,
     })),
     placements: piece.placements.map((placement) => ({
       ...placement,

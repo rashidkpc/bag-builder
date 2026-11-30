@@ -37,31 +37,40 @@ function placementIdPosition(placement: PatternPlacementGuide, fontMm: number): 
   }
 }
 
+function notchDirection(notch: PatternNotch): Pt {
+  return notch.source === 'outline'
+    ? notch.cornerDirection ?? notch.direction
+    : notch.direction
+}
+
 function notchIdPosition(notch: PatternNotch, fontMm: number): Pt {
   const offset = 6 + fontMm * 1.2
+  const direction = notchDirection(notch)
   return {
-    x: notch.point.x + notch.direction.x * offset,
-    y: notch.point.y + notch.direction.y * offset,
+    x: notch.point.x + direction.x * offset,
+    y: notch.point.y + direction.y * offset,
   }
 }
 
 function cornerNotchPath(notch: PatternNotch): string {
   const length = 6
   const spread = 2.4
-  const perpendicular = { x: -notch.direction.y, y: notch.direction.x }
-  const tip = {
-    x: notch.point.x + notch.direction.x * length,
-    y: notch.point.y + notch.direction.y * length,
+  const direction = notchDirection(notch)
+  const perpendicular = { x: -direction.y, y: direction.x }
+  const base = {
+    x: notch.point.x + direction.x * length,
+    y: notch.point.y + direction.y * length,
   }
   const a = {
-    x: notch.point.x + perpendicular.x * spread,
-    y: notch.point.y + perpendicular.y * spread,
+    x: base.x + perpendicular.x * spread,
+    y: base.y + perpendicular.y * spread,
   }
   const b = {
-    x: notch.point.x - perpendicular.x * spread,
-    y: notch.point.y - perpendicular.y * spread,
+    x: base.x - perpendicular.x * spread,
+    y: base.y - perpendicular.y * spread,
   }
-  return `M ${a.x} ${a.y} L ${tip.x} ${tip.y} L ${b.x} ${b.y}`
+  // The apex sits on the corner so the V points at the marked point.
+  return `M ${a.x} ${a.y} L ${notch.point.x} ${notch.point.y} L ${b.x} ${b.y}`
 }
 
 function textExtent(point: Pt, id: string, fontMm: number): Pt[] {

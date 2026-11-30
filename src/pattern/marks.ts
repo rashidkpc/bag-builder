@@ -120,6 +120,44 @@ export function outwardNormalAt(poly: Pt[], point: Pt): Pt {
 }
 
 /**
+ * Outward angle bisector at an outline corner. The two adjacent edges are
+ * sampled away from the vertex so the result is symmetrical to both edges,
+ * rather than following just the nearest edge's normal.
+ */
+export function cornerBisectorAt(poly: Pt[], point: Pt): Pt | null {
+  if (poly.length < 3) return null
+  let index = 0
+  let best = Number.POSITIVE_INFINITY
+  for (let i = 0; i < poly.length; i++) {
+    const d = distance(poly[i], point)
+    if (d < best) {
+      best = d
+      index = i
+    }
+  }
+  if (!(best <= DEFAULT_TOLERANCE_MM)) return null
+
+  const vertex = poly[index]
+  const prev = poly[(index - 1 + poly.length) % poly.length]
+  const next = poly[(index + 1) % poly.length]
+  const previousNormal = outwardNormalAt(poly, {
+    x: (prev.x + vertex.x) / 2,
+    y: (prev.y + vertex.y) / 2,
+  })
+  const nextNormal = outwardNormalAt(poly, {
+    x: (vertex.x + next.x) / 2,
+    y: (vertex.y + next.y) / 2,
+  })
+  const sum = {
+    x: previousNormal.x + nextNormal.x,
+    y: previousNormal.y + nextNormal.y,
+  }
+  const length = Math.hypot(sum.x, sum.y)
+  if (!(length > 1e-6)) return null
+  return { x: sum.x / length, y: sum.y / length }
+}
+
+/**
  * Turn raw feature/vertex points into matching perimeter and seam marks.
  * Feature marks use V/L/Z/G/S prefixes, corner notches use C, and the strip's
  * loop seam uses E.
@@ -201,6 +239,10 @@ export function notchesForPiece(
       id: mark.id,
       point: hit.point,
       direction: outwardNormalAt(piece, hit.point),
+      cornerDirection:
+        mark.source === 'outline'
+          ? cornerBisectorAt(piece, hit.point) ?? undefined
+          : undefined,
       kind: mark.kind,
       source: mark.source,
       label: mark.label,

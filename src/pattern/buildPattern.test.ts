@@ -578,6 +578,23 @@ describe('buildPatternDocument', () => {
     expect(laceIds.every((id) => /^L\d+$/.test(id))).toBe(true)
   })
 
+  it('centres corner chevrons on the outward angle bisector', () => {
+    const main = named(pieces(build()), 'Main panel')!
+    const corners = main.notches.filter((notch) => notch.source === 'outline')
+
+    expect(corners.length).toBe(4)
+    for (const corner of corners) {
+      const direction = corner.cornerDirection
+      expect(direction).toBeTruthy()
+      if (!direction) continue
+      // The test panel is a square, so every corner bisector is diagonal.
+      expect(Math.abs(Math.abs(direction.x) - Math.abs(direction.y))).toBeLessThan(
+        1e-6,
+      )
+      expect(Math.hypot(direction.x, direction.y)).toBeCloseTo(1, 6)
+    }
+  })
+
   it('puts matching perimeter notches on the strip', () => {
     const result = build([
       {

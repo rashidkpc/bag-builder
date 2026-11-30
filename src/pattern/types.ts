@@ -18,6 +18,11 @@ export interface PatternNotch {
   point: Pt
   /** Unit direction into the piece's seam allowance. */
   direction: Pt
+  /**
+   * Outline corner notches only: outward angle bisector between the two edges
+   * meeting at the corner. Keeps the chevron symmetrical.
+   */
+  cornerDirection?: Pt
   kind: 'perimeter' | 'seam'
   source: PatternMarkSource
   label: string

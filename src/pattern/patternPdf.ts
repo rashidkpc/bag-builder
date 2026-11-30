@@ -231,35 +231,40 @@ function drawPattern(pdf: jsPDF, tile: PatternPdfTile) {
   pdf.setTextColor(50)
   for (const notch of piece.notches) {
     const point = pagePoint(tile, notch.point)
+    const direction =
+      notch.source === 'outline'
+        ? notch.cornerDirection ?? notch.direction
+        : notch.direction
     const end = {
-      x: point.x + notch.direction.x * 5,
-      y: point.y + notch.direction.y * 5,
+      x: point.x + direction.x * 5,
+      y: point.y + direction.y * 5,
     }
     if (notch.source === 'outline') {
       const spread = 2
       const perpendicular = {
-        x: -notch.direction.y,
-        y: notch.direction.x,
+        x: -direction.y,
+        y: direction.x,
       }
+      // The V opens outward and its apex sits on the corner.
       pdf.line(
-        point.x + perpendicular.x * spread,
-        point.y + perpendicular.y * spread,
-        end.x,
-        end.y,
+        end.x + perpendicular.x * spread,
+        end.y + perpendicular.y * spread,
+        point.x,
+        point.y,
       )
       pdf.line(
-        point.x - perpendicular.x * spread,
-        point.y - perpendicular.y * spread,
-        end.x,
-        end.y,
+        end.x - perpendicular.x * spread,
+        end.y - perpendicular.y * spread,
+        point.x,
+        point.y,
       )
     } else {
       pdf.line(point.x, point.y, end.x, end.y)
     }
     pdf.text(
       notch.id,
-      point.x + notch.direction.x * 7,
-      point.y + notch.direction.y * 7 + 1.2,
+      point.x + direction.x * 7,
+      point.y + direction.y * 7 + 1.2,
       { align: 'center' },
     )
   }
