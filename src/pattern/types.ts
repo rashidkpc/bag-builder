@@ -63,6 +63,8 @@ export interface PatternPiece {
   group: PatternGroup
   quantity: number
   material: string
+  /** Resolved display colour used to group PDF sheets. */
+  color?: string
   /** Pattern-colour key used to group fabric estimates. */
   colorKey?: string
   seam: Pt[]

@@ -235,7 +235,7 @@ interface ProjectStore {
   setZipperWidth: (id: string, widthMm: number) => void
   /** Set the fabric tab length at each end of the zipper, in mm. */
   setZipperEndFabric: (id: string, endFabricMm: number) => void
-  /** Set the width of a single velcro strap, in mm. */
+  /** Set the width of a velcro strap or lace-on webbing, in mm. */
   setFeatureWidth: (id: string, widthMm: number) => void
   /** Set the target centre-to-centre spacing of a lace-on feature, in mm. */
   setFeatureSpacing: (id: string, spacingMm: number) => void
@@ -567,6 +567,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       if (s.pendingFeature.kind === 'velcro-strap') {
         feature.widthMm = s.velcroWidthMm > 0 ? s.velcroWidthMm : DEFAULT_VELCRO_WIDTH_MM
       }
+      if (s.pendingFeature.kind === 'lace-on') {
+        feature.widthMm = LACE_TAB_WIDTH_MM
+      }
       if (s.pendingFeature.kind === 'split-piece' && meta?.newSideNormal) {
         feature.newSideNormal = meta.newSideNormal
       }
@@ -725,12 +728,23 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set((s) => {
       if (!Number.isFinite(widthMm)) return {}
       const width = Math.max(1, widthMm)
-      const feature = s.features.find((f) => f.id === id && f.kind === 'velcro-strap')
-      if (!feature || feature.widthMm === width) return {}
+      const feature = s.features.find(
+        (f) =>
+          f.id === id &&
+          (f.kind === 'velcro-strap' || f.kind === 'lace-on'),
+      )
+      if (!feature) return {}
+      const current =
+        feature.widthMm ??
+        (feature.kind === 'lace-on' ? LACE_TAB_WIDTH_MM : undefined)
+      if (current === width) return {}
       return {
         ...nextHistory(s, `feature-width:${id}`),
         features: s.features.map((f) =>
-          f.id === id && f.kind === 'velcro-strap' ? { ...f, widthMm: width } : f,
+          f.id === id &&
+          (f.kind === 'velcro-strap' || f.kind === 'lace-on')
+            ? { ...f, widthMm: width }
+            : f,
         ),
       }
     }),

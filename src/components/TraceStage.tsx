@@ -422,11 +422,16 @@ export function TraceStage({
             ? (features.find((feature) => feature.id === pendingFeature.editId)
                 ?.spacingMm ?? LACE_TARGET_SPACING_MM)
             : LACE_TARGET_SPACING_MM
+        const tabWidthMm =
+          pendingFeature.editId != null
+            ? (features.find((feature) => feature.id === pendingFeature.editId)
+                ?.widthMm ?? LACE_TAB_WIDTH_MM)
+            : LACE_TAB_WIDTH_MM
         const params = {
           margin: LACE_MARGIN_MM / mmPerPxNow,
-          tabWidth: LACE_TAB_WIDTH_MM / mmPerPxNow,
+          tabWidth: tabWidthMm / mmPerPxNow,
           targetSpacing: spacingMm / mmPerPxNow,
-          depth: LACE_TAB_WIDTH_MM / mmPerPxNow,
+          depth: tabWidthMm / mmPerPxNow,
         }
         if (!laceOnLayout(polygon, mid, params)) {
           setFeatureError('That edge is too short for two lace-on tabs.')
@@ -737,10 +742,17 @@ export function TraceStage({
       ? (features.find((feature) => feature.id === pendingFeature.editId)
           ?.spacingMm ?? LACE_TARGET_SPACING_MM)
       : LACE_TARGET_SPACING_MM
+  const pendingLaceWidthMm =
+    pendingFeature?.kind === 'lace-on' && pendingFeature.editId
+      ? (features.find((feature) => feature.id === pendingFeature.editId)
+          ?.widthMm ?? LACE_TAB_WIDTH_MM)
+      : LACE_TAB_WIDTH_MM
   const lacePreviewParams =
     laceParamsPx && mmPerPx
       ? {
           ...laceParamsPx,
+          tabWidth: pendingLaceWidthMm / mmPerPx,
+          depth: pendingLaceWidthMm / mmPerPx,
           targetSpacing: pendingLaceSpacingMm / mmPerPx,
         }
       : null
@@ -1348,8 +1360,11 @@ export function TraceStage({
 
               if (feature.kind === 'lace-on') {
                 if (!laceParamsPx || mmPerPx == null || feature.points.length < 1) return null
+                const tabWidthMm = feature.widthMm ?? LACE_TAB_WIDTH_MM
                 const layout = laceOnLayout(polygon, feature.points[0], {
                   ...laceParamsPx,
+                  tabWidth: tabWidthMm / mmPerPx,
+                  depth: tabWidthMm / mmPerPx,
                   targetSpacing:
                     (feature.spacingMm ?? LACE_TARGET_SPACING_MM) / mmPerPx,
                 })

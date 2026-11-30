@@ -9,6 +9,7 @@ import {
   SCALE_BAR_MM,
   TILE_OVERLAP_MM,
   planPatternPdf,
+  type PatternPdfPage,
   type PatternPdfPlan,
   type PatternPdfTile,
   type PdfPageSize,
@@ -38,50 +39,60 @@ function strokePolygon(
   pdf.stroke()
 }
 
-function drawPageHeader(pdf: jsPDF, plan: PatternPdfPlan, tile: PatternPdfTile) {
-  const { page } = tile
+function drawPageHeader(
+  pdf: jsPDF,
+  plan: PatternPdfPlan,
+  page: PatternPdfPage,
+) {
+  const tile = page.tiles[0]
+  const area = page.layout
   const { spec } = plan
   pdf.setTextColor(28, 26, 24)
   pdf.setFont('helvetica', 'bold')
   pdf.setFontSize(8.5)
-  pdf.text('FRAME BAG GENERATOR', page.left, 14)
+  pdf.text('FRAME BAG GENERATOR', area.left, 14)
 
   pdf.setFont('helvetica', 'normal')
   pdf.setFontSize(7)
   pdf.text(
-    `${spec.label} ${page.orientation.toUpperCase()} | 100% | ACTUAL SIZE`,
-    page.right,
+    `${spec.label} ${area.orientation.toUpperCase()} | 100% | ACTUAL SIZE`,
+    area.right,
     14,
     { align: 'right' },
   )
 
-  const pieceLine = `${tile.piece.id} | ${tile.piece.name}${
-    tile.piece.quantity > 1 ? ` | CUT ${tile.piece.quantity}` : ''
-  }${tile.piece.mirrored ? ' | MIRRORED' : ''}`
+  const pieceLine = page.tiles
+    .map(
+      (item) =>
+        `${item.piece.id} | ${item.piece.name}${
+          item.piece.quantity > 1 ? ` | CUT ${item.piece.quantity}` : ''
+        }${item.piece.mirrored ? ' | MIRRORED' : ''}`,
+    )
+    .join('   •   ')
   pdf.setFont('helvetica', 'bold')
-  pdf.setFontSize(8)
-  pdf.text(pieceLine, page.left, 20)
+  pdf.setFontSize(page.tiles.length > 2 ? 5.6 : 8)
+  pdf.text(pieceLine, area.left, 20, { maxWidth: area.width })
 
-  if (tile.piece.group === 'strip') {
+  if (page.tiles.some((item) => item.piece.group === 'strip')) {
     pdf.setFont('helvetica', 'normal')
     pdf.setFontSize(5.6)
     pdf.setTextColor(80)
     pdf.text(
       'INNER STRIP MAY BE A DIFFERENT FABRIC | IT ACTS AS A LINING',
-      page.left,
+      area.left,
       24.6,
     )
   }
 
   const tileSuffix =
-    tile.cols * tile.rows > 1
+    page.tiles.length === 1 && tile.cols * tile.rows > 1
       ? ` | TILE ${tile.col + 1}/${tile.cols} x ${tile.row + 1}/${tile.rows}`
       : ''
   pdf.setFont('helvetica', 'normal')
   pdf.setFontSize(6.5)
   pdf.text(
-    `PAGE ${tile.pageNumber} OF ${plan.totalPages}${tileSuffix}`,
-    page.right,
+    `PAGE ${page.pageNumber} OF ${plan.totalPages}${tileSuffix}`,
+    area.right,
     20,
     { align: 'right' },
   )
@@ -113,20 +124,26 @@ function drawScaleBar(
 
 function drawPageFooter(
   pdf: jsPDF,
-  tile: PatternPdfTile,
+  page: PatternPdfPage,
   units: UnitSystem,
 ) {
-  const { page } = tile
-  const footerY = page.pageHeightMm - PRINTER_MARGIN_MM - 2
-  drawScaleBar(pdf, page.left, footerY, units)
+  const area = page.layout
+  const footerY = area.pageHeightMm - PRINTER_MARGIN_MM - 2
+  drawScaleBar(pdf, area.left, footerY, units)
+  const hasTiles = page.tiles.some((tile) => tile.cols * tile.rows > 1)
 
   pdf.setFont('helvetica', 'normal')
   pdf.setFontSize(5.8)
   pdf.setTextColor(55, 52, 48)
-  pdf.text('PRINT AT 100% | OVERLAP 10 MM', page.right, footerY - 0.2, {
-    align: 'right',
-  })
-  pdf.text('SOLID = CUT | DASHED = SEAM', page.right, footerY + 1.5, {
+  pdf.text(
+    hasTiles ? 'PRINT AT 100% | OVERLAP 10 MM' : 'PRINT AT 100%',
+    area.right,
+    footerY - 0.2,
+    {
+      align: 'right',
+    },
+  )
+  pdf.text('SOLID = CUT | DASHED = SEAM', area.right, footerY + 1.5, {
     align: 'right',
   })
 }
@@ -295,9 +312,9 @@ export function buildPatternPdf(
 ): Blob {
   const plan = planPatternPdf(document, pageSize)
   const spec = PDF_PAGE_SPECS[pageSize]
-  const firstTile = plan.tiles[0]
+  const firstPage = plan.pages[0]
   const pdf = new jsPDF({
-    orientation: firstTile?.page.orientation ?? 'portrait',
+    orientation: firstPage?.layout.orientation ?? 'portrait',
     unit: 'mm',
     format: [spec.widthMm, spec.heightMm],
     compress: true,
@@ -309,14 +326,19 @@ export function buildPatternPdf(
     creator: 'Frame Bag Generator',
   })
 
-  plan.tiles.forEach((tile, index) => {
+  plan.pages.forEach((page, index) => {
     if (index > 0) {
-      pdf.addPage([spec.widthMm, spec.heightMm], tile.page.orientation)
+      pdf.addPage(
+        [spec.widthMm, spec.heightMm],
+        page.layout.orientation,
+      )
     }
-    drawPageHeader(pdf, plan, tile)
-    drawPattern(pdf, tile)
-    drawTileFrame(pdf, tile)
-    drawPageFooter(pdf, tile, units)
+    drawPageHeader(pdf, plan, page)
+    for (const tile of page.tiles) {
+      drawPattern(pdf, tile)
+      drawTileFrame(pdf, tile)
+    }
+    drawPageFooter(pdf, page, units)
   })
 
   return pdf.output('blob')

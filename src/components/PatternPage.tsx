@@ -90,6 +90,8 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
               >
                 <option value="a4">A4</option>
                 <option value="letter">US Letter</option>
+                <option value="a1">A1</option>
+                <option value="a0">A0</option>
               </select>
             </label>
             <button
@@ -97,7 +99,7 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
               className="btn primary"
               onClick={() => void handleDownloadPdf()}
               disabled={!result.ok || exporting}
-              title={`A4 or Letter pages with a ${formatLength(
+              title={`Pattern pages with a ${formatLength(
                 10,
                 units,
               )} printer margin and ${formatLength(

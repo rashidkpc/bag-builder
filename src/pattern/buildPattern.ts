@@ -84,6 +84,7 @@ interface LaceGuideData {
   layout: LaceOnLayout
   detail: string
   targetSpacingMm: number
+  tabWidthMm: number
   cordLengthMm: number
   markId?: string
   stationMm?: number
@@ -410,11 +411,12 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         y: feature.points[0].y * mmPerPx,
       }
       const targetSpacing = feature.spacingMm ?? LACE_TARGET_SPACING_MM
+      const tabWidthMm = feature.widthMm ?? LACE_TAB_WIDTH_MM
       const laceLayout = laceOnLayout(polygonMm, point, {
         margin: LACE_MARGIN_MM,
-        tabWidth: LACE_TAB_WIDTH_MM,
+        tabWidth: tabWidthMm,
         targetSpacing,
-        depth: LACE_TAB_WIDTH_MM,
+        depth: tabWidthMm,
       })
       if (!laceLayout) continue
       const cordPoints = laceCordPath(laceLayout)
@@ -425,8 +427,9 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
       laceData.push({
         point,
         layout: laceLayout,
-        detail: `${laceLayout.tabs.length} tabs · target ${len(targetSpacing)}, actual ${len(laceLayout.spacing)} centre-to-centre`,
+        detail: `${laceLayout.tabs.length} tabs · ${len(tabWidthMm)} wide · target ${len(targetSpacing)}, actual ${len(laceLayout.spacing)} centre-to-centre`,
         targetSpacingMm: targetSpacing,
+        tabWidthMm,
         cordLengthMm,
       })
     }
@@ -715,6 +718,14 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
 
     const edgeBindingLengthMm = 2 * perimeterMm + EDGE_BINDING_OVERLAP_MM
 
+    for (const piece of pieces) {
+      piece.color = patternColorFor(
+        piece.colorKey ?? PANEL_KEY,
+        features,
+        patternColors,
+      )
+    }
+
     // Rough fabric estimate by colour: lay out each group's cut bounding boxes
     // as shelves within 1524 mm-wide fabric.
     const fabricGroups = new Map<
@@ -799,7 +810,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
             ? 'Lace-on webbing tabs'
             : `Lace-on webbing tabs ${index + 1}`,
         quantity: totalTabs,
-        detail: `${len(LACE_TAB_LENGTH_MM)} long × ${len(LACE_TAB_WIDTH_MM)} wide each; ${tabsPerPanel} per side panel (${totalTabs} total). Need ${len(webbingLengthMm)} of webbing, cut into ${totalTabs} × ${len(LACE_TAB_LENGTH_MM)} pieces. Fold each in half to a ${len(LACE_TAB_LOOP_MM)} loop; ${len(SA)} seam allowance leaves a ${len(LACE_TAB_LOOP_MM - SA)} loop for the lace. Target ${len(data.targetSpacingMm)}, actual ${len(data.layout.spacing)} centre-to-centre${data.markId ? `, placed at ${data.markId}` : ''}.`,
+        detail: `${len(LACE_TAB_LENGTH_MM)} long × ${len(data.tabWidthMm)} wide each; ${tabsPerPanel} per side panel (${totalTabs} total). Need ${len(webbingLengthMm)} of webbing, cut into ${totalTabs} × ${len(LACE_TAB_LENGTH_MM)} pieces. Fold each in half to a ${len(LACE_TAB_LOOP_MM)} loop; ${len(SA)} seam allowance leaves a ${len(LACE_TAB_LOOP_MM - SA)} loop for the lace. Target ${len(data.targetSpacingMm)}, actual ${len(data.layout.spacing)} centre-to-centre${data.markId ? `, placed at ${data.markId}` : ''}.`,
       })
       bom.push({
         name: laceData.length === 1 ? 'Lace cord' : `Lace cord ${index + 1}`,

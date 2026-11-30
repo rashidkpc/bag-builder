@@ -118,6 +118,21 @@ describe('PDF pattern layout', () => {
     expect(letter.width).toBeCloseTo(195.9, 6)
   })
 
+  it('packs A0 and A1 sheets by colour', () => {
+    for (const size of ['a0', 'a1'] as const) {
+      const plan = planPatternPdf(build(), size)
+      expect(plan.totalPages).toBeGreaterThan(0)
+      expect(plan.pages).toHaveLength(plan.totalPages)
+      for (const page of plan.pages) {
+        const colors = new Set(
+          page.tiles.map((tile) => tile.piece.color ?? '#6b7280'),
+        )
+        expect(colors.size).toBe(1)
+      }
+      expect(plan.pages.some((page) => page.tiles.length > 1)).toBe(true)
+    }
+  })
+
   it('uses landscape automatically when it reduces the tile count', () => {
     const plan = planPatternPdf(build(), 'a4')
     expect(plan.totalPages).toBe(27)

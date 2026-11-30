@@ -4,8 +4,8 @@ import { nearestOnBoundary } from './hit'
 
 /** Clear space left at each end of the edge: 1/2 in. */
 export const LACE_MARGIN_MM = 12.7
-/** Webbing tab width: 3/4 in. */
-export const LACE_TAB_WIDTH_MM = 19.05
+/** Default webbing tab width: 1 in. */
+export const LACE_TAB_WIDTH_MM = 25.4
 /** Cut length of each webbing tab. */
 export const LACE_TAB_LENGTH_MM = 50
 /** Finished loop height after folding a tab in half. */

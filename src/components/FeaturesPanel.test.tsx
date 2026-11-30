@@ -158,12 +158,18 @@ describe('FeaturesPanel body editor', () => {
           kind: 'lace-on',
           points: [{ x: 50, y: 0 }],
           spacingMm: 75,
+          widthMm: 30,
         },
       ],
       editingTarget: { kind: 'feature', id: 'lace-1' },
     })
 
     render(<FeaturesPanel />)
+
+    const widthInput = screen.getByLabelText('Tab width (mm)') as HTMLInputElement
+    expect(widthInput.value).toBe('30')
+    fireEvent.change(widthInput, { target: { value: '40' } })
+    expect(useProjectStore.getState().features[0].widthMm).toBe(40)
 
     const input = screen.getByLabelText('Target spacing (mm)') as HTMLInputElement
     expect(input.value).toBe('75')

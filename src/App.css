@@ -1061,10 +1061,6 @@
   gap: 12px;
 }
 
-.pattern-group-strip {
-  grid-column: 1 / -1;
-}
-
 .piece-card {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -2871,6 +2867,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px 48px;
     align-items: start;
+  }
+
+  .pattern-group-strip > .piece-card {
+    grid-column: 1 / -1;
   }
 }
 

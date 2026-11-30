@@ -49,12 +49,13 @@ mechanisms, and the pattern screen warns when neither is present:
   body panel at the marked edge. Width is configurable **per strap**
   (default **2 in / 50.8 mm**). The exposed length is **150 mm**, enough to wrap a
   tube of at least 34.9 mm diameter with overlap; trim it to the final length.
-- **Lace-on tabs** — select an edge; it gets evenly spaced **3/4 in** webbing tabs
-  (~**75 mm centre-to-centre**, with **1/2 in** clear at each end), with the
-  count/spacing fitted to the edge. Each tab is cut **50 mm long**, folded in half to a
-  **25 mm loop**; the **10 mm seam allowance** leaves a **15 mm loop** for the lace. The
-  BOM lists the total webbing as 50 mm per tab. Edges that already have velcro or another
-  lace-on can't be used.
+- **Lace-on tabs** — select an edge; it gets evenly spaced **1 in (25.4 mm)** webbing
+  tabs by default, with the width configurable per feature. Spacing targets
+  **75 mm centre-to-centre** with **1/2 in** clear at each end, and the actual
+  count/spacing is fitted to the edge. Each tab is cut **50 mm long**, folded in half
+  to a **25 mm loop**; the **10 mm seam allowance** leaves a **15 mm loop** for the
+  lace. The BOM lists the total webbing as 50 mm per tab. Edges that already have
+  velcro or another lace-on can't be used.
 - **Hydration port** — click one point on the outline where the two ends of the perimeter
   strip meet. Only one is allowed. The pattern adds **10 mm** to the strip so the ends
   overlap at that join; the port is marked on the strip and side panels. The strip ends
@@ -127,13 +128,16 @@ uses the same generated pattern data.
 
 ### PDF export
 
-Choose **A4** or **US Letter** beside the mirror toggle and click **Download PDF**.
-Pages are laid out at **100% actual size** with a **10 mm printer-safe margin**.
-Each piece automatically chooses portrait or landscape, whichever needs fewer pages;
-large pieces are tiled with a **10 mm overlap**. Tiled pages include overlap guides,
-page/tile labels and corner alignment marks. Print with page scaling switched off and
-check the **50 mm scale bar** on each page before cutting. Solid lines are cut lines
-and dashed lines are seam lines.
+Choose **A4**, **US Letter**, **A1** or **A0** beside the mirror toggle and click
+**Download PDF**. Pages are laid out at **100% actual size** with a **10 mm
+printer-safe margin**. A4 and Letter pages are tiled automatically; each piece chooses
+portrait or landscape, whichever needs fewer pages, and large pieces are split with a
+**10 mm overlap**. A0 and A1 export on landscape sheets, pack the pieces into each sheet
+as efficiently as possible and keep each sheet to a single fabric colour. Oversized
+pieces such as the perimeter strip are still tiled across sheets. Tiled pages include
+overlap guides, page/tile labels and corner alignment marks. Print with page scaling
+switched off and check the scale bar on each page before cutting. Solid lines are cut
+lines and dashed lines are seam lines.
 
 ## Assembly tutorial
 

@@ -434,6 +434,7 @@ describe('buildPatternDocument', () => {
         kind: 'lace-on',
         points: [{ x: 50, y: 100 }],
         spacingMm: 120,
+        widthMm: 30,
       },
     ])
     const main = named(pieces(result), 'Main panel')!
@@ -441,12 +442,14 @@ describe('buildPatternDocument', () => {
       (placement) => placement.id === 'L1',
     )!
     expect(lacePlacement.detail).toContain('target 120 mm')
+    expect(lacePlacement.detail).toContain('30 mm wide')
 
     if (!result.ok) throw new Error('expected pattern')
     const laceBom = result.document.bom.find(
       (item) => item.name === 'Lace-on webbing tabs',
     )!
     expect(laceBom.detail).toContain('Target 120 mm')
+    expect(laceBom.detail).toContain('30 mm wide')
   })
 
   it('adds optional hardware, zipper, garage and split steps in order', () => {

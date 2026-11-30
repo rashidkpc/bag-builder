@@ -56,4 +56,12 @@ describe('buildPatternPdf', () => {
     expect(blob.type).toBe('application/pdf')
     expect(blob.size).toBeGreaterThan(1000)
   })
+
+  it('produces packed A0 and A1 PDF blobs', () => {
+    for (const size of ['a0', 'a1'] as const) {
+      const blob = buildPatternPdf(document, size)
+      expect(blob.type).toBe('application/pdf')
+      expect(blob.size).toBeGreaterThan(1000)
+    }
+  })
 })

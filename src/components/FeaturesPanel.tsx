@@ -242,6 +242,9 @@ export function FeaturesPanel() {
     }
     if (feature.kind === 'lace-on') {
       return `${formatLength(
+        feature.widthMm ?? LACE_TAB_WIDTH_MM,
+        units,
+      )} wide · ${formatLength(
         feature.spacingMm ?? LACE_TARGET_SPACING_MM,
         units,
       )} target`
@@ -478,16 +481,37 @@ export function FeaturesPanel() {
     }
 
     const targetSpacing = feature.spacingMm ?? LACE_TARGET_SPACING_MM
+    const tabWidthMm = feature.widthMm ?? LACE_TAB_WIDTH_MM
     const layout =
       laceParamsPx && mmPerPx && feature.points.length >= 1
         ? laceOnLayout(polygon, feature.points[0], {
             ...laceParamsPx,
+            tabWidth: tabWidthMm / mmPerPx,
+            depth: tabWidthMm / mmPerPx,
             targetSpacing: targetSpacing / mmPerPx,
           })
         : null
     const tabCount = layout?.tabs.length ?? 0
     return (
       <>
+        <label className="field">
+          <span>Tab width ({label})</span>
+          <input
+            type="number"
+            min={units === 'metric' ? 1 : 1 / 16}
+            step={inputStep(units)}
+            value={inputLengthValue(tabWidthMm, units)}
+            onChange={(e) =>
+              setFeatureWidth(
+                feature.id,
+                parseInputLength(e.target.value, units),
+              )
+            }
+          />
+        </label>
+        <p className="hint">
+          Webbing width. The default is {formatLength(LACE_TAB_WIDTH_MM, units)}.
+        </p>
         <label className="field">
           <span>Target spacing ({label})</span>
           <input
