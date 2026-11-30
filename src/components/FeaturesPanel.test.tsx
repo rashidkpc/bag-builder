@@ -119,7 +119,35 @@ describe('FeaturesPanel body editor', () => {
 
     render(<FeaturesPanel />)
 
-    expect(screen.getByText('Perimeter strip join')).toBeTruthy()
+    expect(screen.getByText(/overlap by 10 mm/i)).toBeTruthy()
+    expect(screen.getByText(/already included in the strip length/i)).toBeTruthy()
+  })
+
+  it('enters move mode when editing the hydration port', () => {
+    useProjectStore.setState({
+      features: [
+        {
+          id: 'hydration-1',
+          kind: 'hydration-port',
+          points: [{ x: 50, y: 0 }],
+        },
+      ],
+      editingTarget: null,
+    })
+
+    render(<FeaturesPanel />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Hydration port' }))
+
+    expect(useProjectStore.getState().editingTarget).toEqual({
+      kind: 'feature',
+      id: 'hydration-1',
+    })
+    expect(useProjectStore.getState().pendingFeature).toEqual({
+      kind: 'hydration-port',
+      points: [],
+      editId: 'hydration-1',
+    })
+    expect(screen.getByText('Move Hydration port')).toBeTruthy()
   })
 
   it('shows and edits the lace-on target spacing', () => {

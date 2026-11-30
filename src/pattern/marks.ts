@@ -37,7 +37,6 @@ export const MARK_SOURCE_LABELS: Record<PatternMarkSource, string> = {
   velcro: 'Velcro strap',
   lace: 'Lace-on tabs',
   'hydration-port': 'Hydration port',
-  'strip-end': 'Strip end',
 }
 
 const MARK_SOURCE_PRIORITY: Record<PatternMarkSource, number> = {
@@ -48,7 +47,6 @@ const MARK_SOURCE_PRIORITY: Record<PatternMarkSource, number> = {
   garage: 3,
   split: 2,
   outline: 1,
-  'strip-end': 0,
 }
 
 export const MARK_PREFIX: Record<PatternMarkSource, string> = {
@@ -59,7 +57,6 @@ export const MARK_PREFIX: Record<PatternMarkSource, string> = {
   split: 'S',
   'hydration-port': 'H',
   outline: 'C',
-  'strip-end': 'E',
 }
 
 function addSource(mark: PatternMark, source: PatternMarkSource): void {
@@ -302,37 +299,6 @@ export function stripNotches(
       label: mark.label,
       detail: mark.detail,
       stationMm: mark.stationMm,
-    })
-  }
-
-  // The strip ends join to form a loop. A mark at the join already covers the
-  // start; the overlap end still gets its own end notch.
-  const hasStart = perimeterMarks.some(
-    (mark) => Math.abs(wrap((mark.stationMm ?? 0) - startStationMm)) <= 0.5,
-  )
-  const hasEnd = perimeterMarks.some(
-    (mark) =>
-      Math.abs(wrap((mark.stationMm ?? 0) - startStationMm) - stripLengthMm) <= 0.5,
-  )
-  for (const x of [
-    ...(hasStart ? [] : [seamInsetMm]),
-    ...(hasEnd ? [] : [seamInsetMm + stripLengthMm]),
-  ]) {
-    out.push({
-      id: 'E1',
-      point: { x, y: seamInsetMm },
-      direction: { x: 0, y: -1 },
-      kind: 'perimeter',
-      source: 'strip-end',
-      label: MARK_SOURCE_LABELS['strip-end'],
-    })
-    out.push({
-      id: 'E1',
-      point: { x, y: seamInsetMm + stripWidthMm },
-      direction: { x: 0, y: 1 },
-      kind: 'perimeter',
-      source: 'strip-end',
-      label: MARK_SOURCE_LABELS['strip-end'],
     })
   }
 

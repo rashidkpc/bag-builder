@@ -56,8 +56,8 @@ mechanisms, and the pattern screen warns when neither is present:
   BOM lists the total webbing as 50 mm per tab. Edges that already have velcro or another
   lace-on can't be used.
 - **Hydration port** — click one point on the outline where the two ends of the perimeter
-  strip meet. Only one is allowed. The strip is cut **10 mm longer** so it overlaps itself
-  by 10 mm at that join; the port is marked on the strip and side panels. The strip ends
+  strip meet. Only one is allowed. The pattern adds **10 mm** to the strip so the ends
+  overlap at that join; the port is marked on the strip and side panels. The strip ends
   stay open during strip construction and are joined while sewing the zipper-side seam.
 
 The zipper, velcro, lace-on and hydration port use real dimensions, so they need the

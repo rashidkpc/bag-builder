@@ -10,7 +10,6 @@ export type PatternMarkSource =
   | 'velcro'
   | 'lace'
   | 'hydration-port'
-  | 'strip-end'
 
 export interface PatternNotch {
   /** Alphanumeric ID shared by matching notches on other pieces. */

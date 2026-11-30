@@ -617,15 +617,22 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     }),
 
   startEdit: (id) =>
-    set((s) =>
-      s.features.some((f) => f.id === id)
-        ? {
-            editingTarget: { kind: 'feature', id },
-            pendingFeature: null,
-            pendingPreviewPoint: null,
-          }
-        : {},
-    ),
+    set((s) => {
+      const feature = s.features.find((f) => f.id === id)
+      if (!feature) return {}
+      if (feature.kind === 'hydration-port') {
+        return {
+          pendingFeature: { kind: feature.kind, points: [], editId: id },
+          pendingPreviewPoint: null,
+          editingTarget: { kind: 'feature', id },
+        }
+      }
+      return {
+        editingTarget: { kind: 'feature', id },
+        pendingFeature: null,
+        pendingPreviewPoint: null,
+      }
+    }),
 
   stopEdit: () => set({ editingTarget: null }),
 

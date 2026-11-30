@@ -28,6 +28,7 @@ export default function App() {
   const calibration = useProjectStore((s) => s.calibration)
   const thicknessMm = useProjectStore((s) => s.thicknessMm)
   const confirmedMeasurements = useProjectStore((s) => s.confirmedMeasurements)
+  const features = useProjectStore((s) => s.features)
   const setImage = useProjectStore((s) => s.setImage)
   const hydrate = useProjectStore((s) => s.hydrate)
   const reset = useProjectStore((s) => s.reset)
@@ -209,8 +210,29 @@ export default function App() {
     calibration,
     thicknessMm,
   )
+  const missingRequiredFeatures: string[] = []
+  if (!features.some((feature) => feature.kind === 'zipper')) {
+    missingRequiredFeatures.push('zipper')
+  }
+  if (
+    !features.some(
+      (feature) => feature.kind === 'hydration-port' && feature.points.length >= 1,
+    )
+  ) {
+    missingRequiredFeatures.push('hydration port')
+  }
+  const requiredFeatureHint =
+    missingRequiredFeatures.length > 0
+      ? `Add ${missingRequiredFeatures
+          .map((item) => `a ${item}`)
+          .join(' and ')} before generating the pattern.`
+      : undefined
   const canOpenPattern =
-    polygon.length >= 3 && calibration != null && thicknessMm > 0 && measurementsConfirmed
+    polygon.length >= 3 &&
+    calibration != null &&
+    thicknessMm > 0 &&
+    measurementsConfirmed &&
+    missingRequiredFeatures.length === 0
   const showSidebar = image != null || polygon.length > 0
 
   return (
@@ -242,6 +264,39 @@ export default function App() {
             <button type="button" className="btn ghost" onClick={backToPattern}>
               ← Back to pattern
             </button>
+          )}
+          {view === 'bag' && showSidebar && (
+            <>
+              <button
+                type="button"
+                className="header-reset"
+                onClick={() => void handleReset()}
+              >
+                Start Over
+              </button>
+              <span className="pattern-cta">
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={openPattern}
+                  disabled={!canOpenPattern}
+                  aria-describedby={
+                    requiredFeatureHint ? 'pattern-required-hint' : undefined
+                  }
+                >
+                  Get the Pattern <span aria-hidden="true">→</span>
+                </button>
+                {requiredFeatureHint && (
+                  <span
+                    id="pattern-required-hint"
+                    className="pattern-cta-tooltip"
+                    role="tooltip"
+                  >
+                    {requiredFeatureHint}
+                  </span>
+                )}
+              </span>
+            </>
           )}
           <input
             ref={fileRef}
@@ -318,23 +373,6 @@ export default function App() {
           <aside className="sidebar">
             <div className="sidebar-scroll">
               <FeaturesPanel />
-            </div>
-            <div className="sidebar-footer">
-              <button
-                type="button"
-                className="btn primary"
-                onClick={openPattern}
-                disabled={!canOpenPattern}
-              >
-                Get the Pattern
-              </button>
-              <button
-                type="button"
-                className="sidebar-new"
-                onClick={() => void handleReset()}
-              >
-                Start Over
-              </button>
             </div>
           </aside>
         )}

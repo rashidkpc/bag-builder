@@ -326,14 +326,10 @@ export function FeaturesPanel() {
 
     if (feature.kind === 'hydration-port') {
       return (
-        <>
-          <p className="readout">Perimeter strip join</p>
-          <p className="hint">
-            The two ends of the perimeter strip meet here and overlap by{' '}
-            {HYDRATION_PORT_OVERLAP_MM} mm. The strip is cut {HYDRATION_PORT_OVERLAP_MM} mm
-            longer to allow for it.
-          </p>
-        </>
+        <p className="hint">
+          The strip ends meet here and overlap by {HYDRATION_PORT_OVERLAP_MM} mm.
+          That overlap is already included in the strip length.
+        </p>
       )
     }
 
@@ -519,7 +515,7 @@ export function FeaturesPanel() {
           )}
           {pending.kind === 'hydration-port' && (
             <p className="hint">
-              The perimeter strip ends meet here and overlap by {HYDRATION_PORT_OVERLAP_MM} mm.
+              The strip ends overlap by {HYDRATION_PORT_OVERLAP_MM} mm at this join.
               Only one hydration port is allowed.
             </p>
           )}

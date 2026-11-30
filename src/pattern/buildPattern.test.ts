@@ -418,7 +418,6 @@ describe('buildPatternDocument', () => {
         .map((notch) => notch.id),
     )
     expect(stripFeatureIds).toEqual(new Set(['V1', 'L1']))
-    expect(strip.notches.filter((notch) => notch.id === 'E1')).toHaveLength(2)
 
     if (!result.ok) throw new Error('expected pattern')
     const velcroBom = result.document.bom.find((item) => item.name === 'Velcro strap')
@@ -659,7 +658,6 @@ describe('buildPatternDocument', () => {
     const strip = named(pieces(result), 'Perimeter strip')!
     const ids = new Set(strip.notches.map((notch) => notch.id))
     expect(ids.size).toBeGreaterThanOrEqual(6)
-    expect(strip.notches.filter((notch) => notch.id === 'E1')).toHaveLength(2)
   })
 
   it('requires a zipper and a hydration port', () => {

@@ -21,7 +21,6 @@ export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
         .filter(
           (notch) =>
             notch.source !== 'outline' &&
-            notch.source !== 'strip-end' &&
             !placementIds.has(notch.id),
         )
         .map((notch) => [notch.id, notch]),
@@ -31,13 +30,6 @@ export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
     new Set(
       piece.notches
         .filter((notch) => notch.source === 'outline')
-        .map((notch) => notch.id),
-    ),
-  )
-  const stripEndNotchIds = Array.from(
-    new Set(
-      piece.notches
-        .filter((notch) => notch.source === 'strip-end')
         .map((notch) => notch.id),
     ),
   )
@@ -105,18 +97,11 @@ export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
         </div>
       )}
 
-      {(cornerNotchIds.length > 0 ||
-        stripEndNotchIds.length > 0 ||
-        piece.specialSeams.length > 0) && (
+      {(cornerNotchIds.length > 0 || piece.specialSeams.length > 0) && (
         <div className="piece-meta">
           {cornerNotchIds.length > 0 && (
             <p>
               <strong>Corner notches:</strong> {cornerNotchIds.join(', ')}
-            </p>
-          )}
-          {stripEndNotchIds.length > 0 && (
-            <p>
-              <strong>Strip join:</strong> {stripEndNotchIds.join(', ')}
             </p>
           )}
           {piece.specialSeams.length > 0 && (

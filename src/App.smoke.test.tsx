@@ -84,6 +84,20 @@ describe('App', () => {
       ],
       calibration: null,
       thicknessMm: 30,
+      features: [
+        {
+          id: 'zip',
+          kind: 'zipper',
+          points: [],
+          insetMm: 25.4,
+          widthMm: 33.3,
+        },
+        {
+          id: 'hydration',
+          kind: 'hydration-port',
+          points: [{ x: 50, y: 0 }],
+        },
+      ],
     })
 
     render(<App />)
@@ -109,7 +123,35 @@ describe('App', () => {
     expect(patternButton().disabled).toBe(false)
   })
 
-  it('asks for confirmation before starting a new bag from the sidebar link', async () => {
+  it('disables Get the Pattern and hints at missing required features', async () => {
+    useProjectStore.setState({
+      image: null,
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      calibration: { edge: 0, lengthMm: 500 },
+      thicknessMm: 30,
+      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
+      features: [],
+    })
+
+    render(<App />)
+
+    const button = (await screen.findByRole('button', {
+      name: 'Get the Pattern',
+    })) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(
+      button
+        .closest('.pattern-cta')
+        ?.querySelector('.pattern-cta-tooltip')?.textContent,
+    ).toBe('Add a zipper and a hydration port before generating the pattern.')
+  })
+
+  it('asks for confirmation before starting a new bag from the header link', async () => {
     useProjectStore.setState({
       image: null,
       polygon: [
@@ -126,7 +168,7 @@ describe('App', () => {
     render(<App />)
 
     const startOver = await screen.findByRole('button', { name: 'Start Over' })
-    expect(startOver.closest('aside')).toBeTruthy()
+    expect(startOver.closest('header')).toBeTruthy()
 
     fireEvent.click(startOver)
     expect(confirm).toHaveBeenCalledWith(

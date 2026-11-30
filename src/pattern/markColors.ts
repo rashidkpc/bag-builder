@@ -15,7 +15,6 @@ export const NOTCH_COLORS: Record<PatternMarkSource, string> = {
   velcro: '#a21caf',
   lace: '#ea580c',
   'hydration-port': HYDRATION_PORT_COLOR,
-  'strip-end': '#475467',
 }
 
 /** Diagram colours used by assembly material chips. */

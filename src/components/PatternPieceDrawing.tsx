@@ -129,8 +129,7 @@ export function PatternPieceDrawing({ piece }: { piece: PatternPiece }) {
   const pad = Math.max(8, Math.min(25, Math.max(cutBounds.width, cutBounds.height) * 0.06))
   const placementIds = new Set(piece.placements.map((placement) => placement.id))
   const notchLabels = piece.notches.filter(
-    (notch) =>
-      notch.source !== 'strip-end' && !placementIds.has(notch.id),
+    (notch) => !placementIds.has(notch.id),
   )
 
   const basePoints = [

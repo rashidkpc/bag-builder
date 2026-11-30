@@ -188,7 +188,12 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
                 )
                 if (pieces.length === 0) return null
                 return (
-                  <section key={group.id} className="pattern-group">
+                  <section
+                    key={group.id}
+                    className={`pattern-group${
+                      group.id === 'strip' ? ' pattern-group-strip' : ''
+                    }`}
+                  >
                     <h2 className="pattern-group-heading">
                       {group.label}
                       <span>{pieces.length}</span>
