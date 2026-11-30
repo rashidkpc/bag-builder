@@ -63,6 +63,8 @@ export interface PatternPiece {
   group: PatternGroup
   quantity: number
   material: string
+  /** Pattern-colour key used to group fabric estimates. */
+  colorKey?: string
   seam: Pt[]
   cut: Pt[]
   notches: PatternNotch[]
@@ -78,6 +80,8 @@ export interface PatternBomItem {
   name: string
   quantity: number
   detail: string
+  /** Swatch colour for fabric estimates. */
+  color?: string
 }
 
 export type AssemblyDiagramKind =

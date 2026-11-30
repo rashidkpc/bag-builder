@@ -254,7 +254,7 @@ describe('App', () => {
     expect(screen.getByText('Main panel')).toBeTruthy()
     expect(screen.getByText('Far-side panel')).toBeTruthy()
     expect(screen.getByText('Perimeter strip')).toBeTruthy()
-    expect(screen.getByText('Camera-side pieces')).toBeTruthy()
+    expect(screen.getAllByText('Camera side').length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByLabelText('Mirror splits to far side'))
     expect(useProjectStore.getState().mirrorSplitsToFarSide).toBe(true)

@@ -10,6 +10,7 @@ export function usePatternDocument() {
   const features = useProjectStore((s) => s.features)
   const velcroWidthMm = useProjectStore((s) => s.velcroWidthMm)
   const mirrorSplitsToFarSide = useProjectStore((s) => s.mirrorSplitsToFarSide)
+  const patternColors = useProjectStore((s) => s.patternColors)
 
   return useMemo(
     () =>
@@ -20,6 +21,7 @@ export function usePatternDocument() {
         thicknessMm,
         velcroWidthMm,
         mirrorSplitsToFarSide,
+        patternColors,
       }),
     [
       polygon,
@@ -28,6 +30,7 @@ export function usePatternDocument() {
       thicknessMm,
       velcroWidthMm,
       mirrorSplitsToFarSide,
+      patternColors,
     ],
   )
 }

@@ -33,9 +33,14 @@ import {
   laceOnLayout,
   type LaceOnLayout,
 } from '../geometry/lace'
-import { PANEL_KEY, UPPER_KEY } from '../patternColors'
+import { PANEL_KEY, UPPER_KEY, patternColorFor } from '../patternColors'
 import { offsetPolygonMm } from './offset'
 import { boundsOf, pieceDimensions } from './dimensions'
+import {
+  FABRIC_WIDTH_MM,
+  estimateFabricLayout,
+  type FabricPieceSize,
+} from './fabricEstimate'
 import {
   buildPatternMarks,
   notchesForPiece,
@@ -89,6 +94,7 @@ export interface BuildPatternInput {
   thicknessMm: number
   velcroWidthMm: number
   mirrorSplitsToFarSide: boolean
+  patternColors?: Record<string, string>
 }
 
 function roundMm(value: number): number {
@@ -236,6 +242,7 @@ function makePiece(args: {
   id: string
   name: string
   group: PatternGroup
+  colorKey?: string
   seam: Pt[]
   notches: PatternNotch[]
   placements?: PatternPlacementGuide[]
@@ -251,6 +258,7 @@ function makePiece(args: {
     group: args.group,
     quantity: args.quantity ?? 1,
     material: 'Fabric',
+    colorKey: args.colorKey,
     seam: args.seam,
     cut,
     notches: args.notches,
@@ -274,6 +282,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
     thicknessMm,
     velcroWidthMm,
     mirrorSplitsToFarSide,
+    patternColors = {},
   } = input
 
   if (polygon.length < 3) return fail('Draw the bag outline before generating pieces.')
@@ -520,6 +529,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           id,
           name,
           group: 'camera',
+          colorKey: piece.key,
           seam,
           notches: notchesForPiece(seam, marks),
           placements: placementsForPiece(seam, placementGuides),
@@ -570,6 +580,8 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
             id: `B${index + 1}`,
             name,
             group: 'far',
+            colorKey:
+              piece.key === FAR_PANEL_KEY ? PANEL_KEY : piece.key,
             seam,
             notches: notchesForPiece(seam, marks),
             placements: placementsForPiece(seam, placementGuides),
@@ -610,6 +622,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         id: 'S1',
         name: 'Perimeter strip',
         group: 'strip',
+        colorKey: PANEL_KEY,
         seam: stripSeam,
         cut: stripCut,
         quantity: 2,
@@ -626,6 +639,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           'Notches run across both long edges.',
           'Cut two strips from this piece: one outer strip and one inner strip. The inner strip can be a different fabric; it acts as a lining.',
           'Cut the outer and inner strips about 50 mm longer than the listed length; the extra is mostly trimmed at the hydration-port overlap.',
+          'Padding may be several sections, especially pieces cut to the length of each side. It is only needed where the bag touches frame tubes, but extra padding elsewhere adds optional structure.',
           'Sew the inner and outer strips good sides together at one short end, fold so the bad sides face, glue the padding between them, then stitch around the assembly with a smaller seam allowance before joining it to the panels.',
           hydrationPortMm
             ? `Leave the short ends open; start and finish at the hydration port and close the loop with the ${HYDRATION_PORT_OVERLAP_MM} mm folded overlap while sewing the zipper-side seam.`
@@ -646,6 +660,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           id: `G${index + 1}`,
           name: garages.length === 1 ? 'Zipper garage' : `Zipper garage ${index + 1}`,
           group: 'garage',
+          colorKey: garage.feature.id,
           seam: garage.panel.polygon,
           notches: notchesForPiece(garage.panel.polygon, marks),
           specialSeams: [
@@ -683,6 +698,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           id: 'F1',
           name: 'Zipper end fabric',
           group: 'zipper',
+          colorKey: PANEL_KEY,
           seam: tabSeam,
           cut: tabCut,
           notches: [],
@@ -697,12 +713,59 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
     }
 
     const edgeBindingLengthMm = 2 * perimeterMm + EDGE_BINDING_OVERLAP_MM
-    const bom: PatternBomItem[] = []
+
+    // Rough fabric estimate by colour: lay out each group's cut bounding boxes
+    // as shelves within 1524 mm-wide fabric.
+    const fabricGroups = new Map<
+      string,
+      { sizes: FabricPieceSize[]; names: Set<string> }
+    >()
+    for (const piece of pieces) {
+      const color = patternColorFor(
+        piece.colorKey ?? PANEL_KEY,
+        features,
+        patternColors,
+      )
+      const group =
+        fabricGroups.get(color) ?? { sizes: [], names: new Set<string>() }
+      const bounds = boundsOf(piece.cut)
+      group.sizes.push({
+        widthMm: bounds.width,
+        heightMm: bounds.height,
+        quantity: piece.quantity,
+      })
+      group.names.add(piece.name)
+      fabricGroups.set(color, group)
+    }
+    const fabricRows: { lengthMm: number; item: PatternBomItem }[] = []
+    for (const [color, group] of fabricGroups) {
+      const layout = estimateFabricLayout(group.sizes)
+      if (!layout) continue
+      fabricRows.push({
+        lengthMm: layout.lengthMm,
+        item: {
+          name: 'Fabric estimate',
+          quantity: 1,
+          color,
+          detail: `Cut a piece about ${Math.round(
+            layout.widthMm,
+          )} mm wide × ${Math.round(
+            layout.lengthMm,
+          )} mm long from ${FABRIC_WIDTH_MM} mm wide fabric. Pieces: ${[
+            ...group.names,
+          ].join(', ')}.${layout.fitsWidth ? '' : ' One or more pieces are wider than the fabric; use a wider fabric or add a join.'}`,
+        },
+      })
+    }
+    fabricRows.sort((a, b) => b.lengthMm - a.lengthMm)
+    const fabricItems = fabricRows.map((row) => row.item)
+
+    const bom: PatternBomItem[] = [...fabricItems]
     if (hasPadding) {
       bom.push({
         name: 'Foam padding',
         quantity: 1,
-        detail: `${roundMm(PADDING_THICKNESS_MM)} mm thick, ${roundMm(paddingWidthMm)} mm wide × ${roundMm(perimeterMm)} mm long; ${roundMm(PADDING_NARROWER_MM)} mm narrower than the ${roundMm(thicknessMm)} mm bag depth.`,
+        detail: `${roundMm(PADDING_THICKNESS_MM)} mm thick, ${roundMm(paddingWidthMm)} mm wide × ${roundMm(perimeterMm)} mm long; ${roundMm(PADDING_NARROWER_MM)} mm narrower than the ${roundMm(thicknessMm)} mm bag depth. Several sections are fine, especially pieces cut to the length of each side. Padding is only needed where the bag touches frame tubes, but extra padding elsewhere adds optional structure.`,
       })
     }
     bom.push({
@@ -751,6 +814,8 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
       'Velcro, lace and the zipper are BOM items. Dashed velcro/lace guides are placement references, not cut lines.',
       'Placement guides are repeated on both side panels; hardware quantities include both sides.',
       'Far-side pieces are mirror-reversed horizontally so they can be cut with the fabric right side up.',
+      'Fabric estimates assume 1524 mm-wide fabric, allow pieces to be rotated, and leave about 13 mm between pieces. Actual amounts depend on grain direction and how you nest the pieces; if in doubt, cut the pattern pieces and arrange them on a table to get your own estimate.',
+      'The perimeter strip estimate includes both outer and inner strips in the side-panel colour; if you line it with a different fabric, treat that portion separately.',
     ]
     if (hydrationPortMm) {
       notes.push(

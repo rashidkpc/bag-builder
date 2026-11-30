@@ -5,12 +5,12 @@ import type { PatternGroup } from '../pattern/types'
 import type { PdfPageSize } from '../pattern/pdfLayout'
 import { PatternPieceCard } from './PatternPieceCard'
 
-const GROUP_ORDER: { id: PatternGroup; label: string }[] = [
-  { id: 'camera', label: 'Camera-side pieces' },
-  { id: 'far', label: 'Far-side pieces' },
-  { id: 'strip', label: 'Body' },
-  { id: 'garage', label: 'Zipper garage' },
-  { id: 'zipper', label: 'Zipper' },
+const GROUP_ORDER: PatternGroup[] = [
+  'camera',
+  'far',
+  'strip',
+  'garage',
+  'zipper',
 ]
 
 export function PatternPage({ onBack }: { onBack: () => void }) {
@@ -184,20 +184,16 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
             <div className="pattern-piece-list">
               {GROUP_ORDER.map((group) => {
                 const pieces = result.document.pieces.filter(
-                  (piece) => piece.group === group.id,
+                  (piece) => piece.group === group,
                 )
                 if (pieces.length === 0) return null
                 return (
                   <section
-                    key={group.id}
+                    key={group}
                     className={`pattern-group${
-                      group.id === 'strip' ? ' pattern-group-strip' : ''
+                      group === 'strip' ? ' pattern-group-strip' : ''
                     }`}
                   >
-                    <h2 className="pattern-group-heading">
-                      {group.label}
-                      <span>{pieces.length}</span>
-                    </h2>
                     {pieces.map((piece) => (
                       <PatternPieceCard key={piece.id} piece={piece} />
                     ))}
@@ -222,7 +218,16 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
                   <tbody>
                     {result.document.bom.map((item, index) => (
                       <tr key={`${item.name}-${index}`}>
-                        <td>{item.name}</td>
+                        <td>
+                          {item.color && (
+                            <span
+                              className="bom-swatch"
+                              style={{ background: item.color }}
+                              title={item.color}
+                            />
+                          )}
+                          {item.name}
+                        </td>
                         <td className="num">{item.quantity}</td>
                         <td>{item.detail}</td>
                       </tr>
@@ -230,15 +235,19 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
                   </tbody>
                 </table>
               )}
-            </section>
-
-            <section className="pattern-construction panel">
-              <h2>Construction</h2>
-              <ol>
-                {result.document.construction.map((step, index) => (
-                  <li key={`step-${index}`}>{step}</li>
-                ))}
-              </ol>
+              {result.document.bom.some(
+                (item) => item.name === 'Fabric estimate',
+              ) && (
+                <p className="bom-note">
+                  Fabric amounts are estimates. They assume 1524 mm-wide fabric,
+                  allow pieces to be rotated, and leave about 13 mm between
+                  pieces. Actual use depends on grain direction and how you nest
+                  the pieces. If in doubt, cut the pattern pieces and arrange them
+                  on a table to get your own estimate. The perimeter strip
+                  estimate includes both outer and inner strips; if you use a
+                  different lining, treat that portion separately.
+                </p>
+              )}
             </section>
           </>
         )}

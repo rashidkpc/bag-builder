@@ -76,12 +76,11 @@ describe('PatternPage', () => {
     expect(
       screen.getByRole('heading', { name: 'Zipper end fabric' }),
     ).toBeTruthy()
-    expect(screen.getByText('Construction')).toBeTruthy()
     expect(screen.getByText('Foam padding')).toBeTruthy()
     expect(screen.queryByText('Inner perimeter strip')).toBeNull()
-    expect(screen.getByText(/outer perimeter strip.*sandwich/i)).toBeTruthy()
     expect(screen.getAllByText('Zipper garage').length).toBeGreaterThan(0)
     expect(screen.getByText('Bill of materials')).toBeTruthy()
+    expect(screen.getByText(/Fabric amounts are estimates/i)).toBeTruthy()
     expect(screen.getByText('Lace-on webbing tabs')).toBeTruthy()
     expect(screen.getAllByText(/Velcro strap/).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/Lace-on tabs/).length).toBeGreaterThan(0)

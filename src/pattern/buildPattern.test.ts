@@ -88,6 +88,9 @@ describe('buildPatternDocument', () => {
     expect(padding.detail).toContain('3 mm thick')
     expect(padding.detail).toContain('20 mm wide × 2000 mm long')
     expect(padding.detail).toContain('10 mm narrower than the 30 mm bag depth')
+    expect(padding.detail).toContain('Several sections are fine')
+    expect(padding.detail).toContain('only needed where the bag touches frame tubes')
+    expect(padding.detail).toContain('optional structure')
 
     const stripPiece = result.document.pieces.find(
       (piece) => piece.group === 'strip',
@@ -658,6 +661,38 @@ describe('buildPatternDocument', () => {
     const strip = named(pieces(result), 'Perimeter strip')!
     const ids = new Set(strip.notches.map((notch) => notch.id))
     expect(ids.size).toBeGreaterThanOrEqual(6)
+  })
+
+  it('estimates fabric rectangles by colour for 1524 mm wide fabric', () => {
+    const result = buildPatternDocument({
+      polygon: square,
+      features: [requiredZipper, requiredHydrationPort],
+      calibration,
+      thicknessMm: 30,
+      velcroWidthMm: 50.8,
+      mirrorSplitsToFarSide: false,
+      patternColors: { panel: '#111111', upper: '#222222' },
+    })
+    if (!result.ok) throw new Error(result.error)
+
+    const fabric = result.document.bom.filter(
+      (item) => item.name === 'Fabric estimate',
+    )
+    expect(fabric.length).toBeGreaterThanOrEqual(2)
+    expect(fabric.some((item) => item.color === '#111111')).toBe(true)
+    expect(fabric.some((item) => item.color === '#222222')).toBe(true)
+    expect(fabric.every((item) => /mm wide × \d+ mm long/.test(item.detail))).toBe(
+      true,
+    )
+    expect(
+      fabric.every((item) => /1524 mm wide fabric/.test(item.detail)),
+    ).toBe(true)
+    expect(result.document.notes.join(' ')).toMatch(
+      /assume 1524 mm-wide fabric/,
+    )
+    expect(result.document.notes.join(' ')).toMatch(
+      /arrange them on a table/,
+    )
   })
 
   it('requires a zipper and a hydration port', () => {

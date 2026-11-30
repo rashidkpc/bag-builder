@@ -26,6 +26,18 @@ export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
         .map((notch) => [notch.id, notch]),
     ).values(),
   )
+  const markRows = [
+    ...uniquePlacements.map((placement) => ({
+      id: placement.id,
+      label: placement.label,
+    })),
+    ...featureNotches.map((notch) => ({
+      id: notch.id,
+      label: notch.label,
+    })),
+  ].sort((a, b) =>
+    a.id.localeCompare(b.id, undefined, { numeric: true }),
+  )
   const cornerNotchIds = Array.from(
     new Set(
       piece.notches
@@ -69,7 +81,7 @@ export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
         </>
       )}
 
-      {(piece.placements.length > 0 || featureNotches.length > 0) && (
+      {(markRows.length > 0 || piece.placements.length > 0) && (
         <div className="piece-placements">
           <h4>Marks</h4>
           <table className="dims-table">
@@ -80,16 +92,10 @@ export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
               </tr>
             </thead>
             <tbody>
-              {uniquePlacements.map((placement) => (
-                <tr key={`placement-${placement.id}`}>
-                  <td>{placement.id}</td>
-                  <td>{placement.label}</td>
-                </tr>
-              ))}
-              {featureNotches.map((notch) => (
-                <tr key={`feature-${notch.id}`}>
-                  <td>{notch.id}</td>
-                  <td>{notch.label}</td>
+              {markRows.map((row) => (
+                <tr key={`mark-${row.id}`}>
+                  <td>{row.id}</td>
+                  <td>{row.label}</td>
                 </tr>
               ))}
             </tbody>
