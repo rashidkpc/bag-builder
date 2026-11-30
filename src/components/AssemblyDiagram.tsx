@@ -508,17 +508,23 @@ function PieceGrid({
   pieces,
   limit = 8,
   newPieceIds,
+  size = 'normal',
 }: {
   pieces: PatternPiece[]
   limit?: number
   newPieceIds?: ReadonlySet<string>
+  size?: 'normal' | 'large'
 }) {
   if (pieces.length === 0) {
     return <p className="assembly-diagram-empty">No pieces for this step.</p>
   }
   return (
     <>
-      <div className="assembly-piece-grid">
+      <div
+        className={`assembly-piece-grid${
+          size === 'large' ? ' is-large' : ''
+        }`}
+      >
         {pieces.slice(0, limit).map((piece) => (
           <PieceThumbnail
             key={piece.id}
@@ -987,7 +993,12 @@ export function AssemblyDiagram({
   if (step.diagram === 'test-fit') {
     return (
       <div className="assembly-diagram">
-        <PieceGrid pieces={selected} limit={6} newPieceIds={newPieceIds} />
+        <PieceGrid
+          pieces={selected}
+          limit={6}
+          newPieceIds={newPieceIds}
+          size="large"
+        />
       </div>
     )
   }

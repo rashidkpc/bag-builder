@@ -37,6 +37,11 @@ describe('AssemblyPage', () => {
       screen.getByRole('heading', { name: 'Test-fit the non-zipper side' }),
     ).toBeTruthy()
     expect(
+      document
+        .querySelector('#assembly-step-test-fit .assembly-piece-grid')
+        ?.classList.contains('is-large'),
+    ).toBe(true)
+    expect(
       screen.getByRole('heading', { name: 'Cut the fabric pieces' }),
     ).toBeTruthy()
     expect(
