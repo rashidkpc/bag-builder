@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { fmtMm } from '../lib/format'
+import { formatLength } from '../lib/units'
+import { useUnits } from '../store/units'
 import { SEAM_ALLOWANCE_MM } from '../model'
 import { boundsOf } from '../pattern/dimensions'
 import { NOTCH_COLORS, PLACEMENT_COLORS } from '../pattern/markColors'
@@ -27,6 +28,19 @@ function niceScaleBar(maxDimensionMm: number, wide: boolean): number {
     if (candidate <= target) chosen = candidate
   }
   return chosen
+}
+
+function niceImperialScaleBar(maxDimensionMm: number, wide: boolean): number {
+  const targetIn = Math.max(
+    0.5,
+    (maxDimensionMm / 25.4) * (wide ? 0.06 : 0.35),
+  )
+  const bars = [0.5, 1, 2, 4, 8]
+  let chosen = bars[0]
+  for (const candidate of bars) {
+    if (candidate <= targetIn) chosen = candidate
+  }
+  return chosen * 25.4
 }
 
 function placementIdPosition(placement: PatternPlacementGuide, fontMm: number): Pt {
@@ -106,6 +120,7 @@ function pointsForBounds(
 }
 
 export function PatternPieceDrawing({ piece }: { piece: PatternPiece }) {
+  const units = useUnits()
   const svgRef = useRef<SVGSVGElement | null>(null)
   const [renderedWidth, setRenderedWidth] = useState(0)
 
@@ -160,7 +175,16 @@ export function PatternPieceDrawing({ piece }: { piece: PatternPiece }) {
 
   const aspect = cutBounds.width / Math.max(cutBounds.height, 1)
   const wide = aspect > 10
-  const scaleBarMm = niceScaleBar(Math.max(contentBounds.width, contentBounds.height), wide)
+  const scaleBarMm =
+    units === 'imperial'
+      ? niceImperialScaleBar(
+          Math.max(contentBounds.width, contentBounds.height),
+          wide,
+        )
+      : niceScaleBar(
+          Math.max(contentBounds.width, contentBounds.height),
+          wide,
+        )
   const widthPercent = wide ? Math.min(1000, Math.max(100, aspect * 12)) : 100
   const scaleBarPx = renderedWidth > 0 ? (scaleBarMm * renderedWidth) / viewWidth : 60
 
@@ -340,8 +364,8 @@ export function PatternPieceDrawing({ piece }: { piece: PatternPiece }) {
       </svg>
       <div className="piece-drawing-foot">
         <span className="piece-size">
-          Width {fmtMm(Math.round(piece.dimensions.cutWidthMm))} · Height{' '}
-          {fmtMm(Math.round(piece.dimensions.cutHeightMm))}
+          Width {formatLength(piece.dimensions.cutWidthMm, units)} · Height{' '}
+          {formatLength(piece.dimensions.cutHeightMm, units)}
         </span>
         <span className="piece-scale">
           <span
@@ -350,7 +374,7 @@ export function PatternPieceDrawing({ piece }: { piece: PatternPiece }) {
             aria-hidden="true"
           />
           <span className="piece-scale-caption">
-            Scale bar: {scaleBarMm} mm
+            Scale bar: {formatLength(scaleBarMm, units)}
             {wide ? ' · scroll sideways to inspect' : ''}
           </span>
         </span>

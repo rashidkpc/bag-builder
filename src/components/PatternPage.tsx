@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useProjectStore } from '../store/project'
+import { useUnits } from '../store/units'
 import { usePatternDocument } from '../pattern/usePatternDocument'
+import { formatLength, unitName } from '../lib/units'
 import type { PatternGroup } from '../pattern/types'
 import type { PdfPageSize } from '../pattern/pdfLayout'
 import { PatternPieceCard } from './PatternPieceCard'
@@ -15,6 +17,7 @@ const GROUP_ORDER: PatternGroup[] = [
 
 export function PatternPage({ onBack }: { onBack: () => void }) {
   const result = usePatternDocument()
+  const units = useUnits()
   const mirrorSplitsToFarSide = useProjectStore((s) => s.mirrorSplitsToFarSide)
   const setMirrorSplitsToFarSide = useProjectStore(
     (s) => s.setMirrorSplitsToFarSide,
@@ -39,7 +42,7 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
     setExportError(null)
     try {
       const { buildPatternPdf } = await import('../pattern/patternPdf')
-      const blob = buildPatternPdf(patternDocument, pageSize)
+      const blob = buildPatternPdf(patternDocument, pageSize, units)
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -64,7 +67,7 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
           <div>
             <h1>Pattern pieces</h1>
             <p className="muted">
-              Flat pieces in millimetres, with the standard seam allowance included.
+              Flat pieces in {unitName(units)}, with the standard seam allowance included.
             </p>
           </div>
           <div className="pattern-page-actions">
@@ -94,7 +97,13 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
               className="btn primary"
               onClick={() => void handleDownloadPdf()}
               disabled={!result.ok || exporting}
-              title="A4 or Letter pages with a 10 mm printer margin and 10 mm tile overlap. Print at 100% actual size."
+              title={`A4 or Letter pages with a ${formatLength(
+                10,
+                units,
+              )} printer margin and ${formatLength(
+                10,
+                units,
+              )} tile overlap. Print at 100% actual size.`}
             >
               <svg
                 className="btn-icon"
@@ -239,8 +248,9 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
                 (item) => item.name === 'Fabric estimate',
               ) && (
                 <p className="bom-note">
-                  Fabric amounts are estimates. They assume 1524 mm-wide fabric,
-                  allow pieces to be rotated, and leave about 13 mm between
+                  Fabric amounts are estimates. They assume{' '}
+                  {formatLength(1524, units)}-wide fabric, allow pieces to be
+                  rotated, and leave about {formatLength(13, units)} between
                   pieces. Actual use depends on grain direction and how you nest
                   the pieces. If in doubt, cut the pattern pieces and arrange them
                   on a table to get your own estimate. The perimeter strip

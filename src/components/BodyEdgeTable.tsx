@@ -4,7 +4,9 @@ import {
   edgeLengths,
 } from '../geometry/polygon'
 import type { Pt } from '../geometry/types'
-import { fmtMm, round1 } from '../lib/format'
+import { round1 } from '../lib/format'
+import { formatLength } from '../lib/units'
+import { useUnits } from '../store/units'
 
 interface BodyEdgeTableProps {
   polygon: Pt[]
@@ -19,6 +21,7 @@ function fmtAngle(deg: number): string {
 }
 
 export function BodyEdgeTable({ polygon, mmPerPx }: BodyEdgeTableProps) {
+  const units = useUnits()
   if (polygon.length < 3) return null
 
   const lengths = edgeLengths(polygon)
@@ -48,7 +51,9 @@ export function BodyEdgeTable({ polygon, mmPerPx }: BodyEdgeTableProps) {
             <tr key={i}>
               <td>{i + 1}</td>
               <td className="num">
-                {mmPerPx != null ? fmtMm(length * mmPerPx, 0) : `${Math.round(length)} px`}
+                {mmPerPx != null
+                  ? formatLength(length * mmPerPx, units)
+                  : `${Math.round(length)} px`}
               </td>
               <td className="num">{fmtAngle(horizontal[i])}</td>
               <td className="num">{fmtAngle(turns[i])}</td>

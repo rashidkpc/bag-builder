@@ -6,6 +6,8 @@ import {
   VELCRO_STRAP_HEIGHT_MM,
 } from '../model'
 import type { BagFeature, Calibration } from '../model'
+import type { UnitSystem } from '../lib/units'
+import { formatLength } from '../lib/units'
 import type { Pt } from '../geometry/types'
 import { buildBagLayout } from '../geometry/bag'
 import { buildPieces } from '../geometry/pieces'
@@ -95,10 +97,7 @@ export interface BuildPatternInput {
   velcroWidthMm: number
   mirrorSplitsToFarSide: boolean
   patternColors?: Record<string, string>
-}
-
-function roundMm(value: number): number {
-  return Math.round(value)
+  units?: UnitSystem
 }
 
 function fail(error: string): PatternBuildResult {
@@ -283,7 +282,9 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
     velcroWidthMm,
     mirrorSplitsToFarSide,
     patternColors = {},
+    units = 'metric',
   } = input
+  const len = (mm: number) => formatLength(mm, units)
 
   if (polygon.length < 3) return fail('Draw the bag outline before generating pieces.')
   if (!calibration) return fail('Calibrate one measured edge before generating pieces.')
@@ -398,7 +399,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         point: marker.center,
         widthMm,
         marker,
-        detail: `${roundMm(widthMm)} mm wide · ${roundMm(VELCRO_STRAP_HEIGHT_MM)} mm exposed`,
+        detail: `${len(widthMm)} wide · ${len(VELCRO_STRAP_HEIGHT_MM)} exposed`,
       })
     }
 
@@ -424,7 +425,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
       laceData.push({
         point,
         layout: laceLayout,
-        detail: `${laceLayout.tabs.length} tabs · target ${roundMm(targetSpacing)} mm, actual ${roundMm(laceLayout.spacing)} mm centre-to-centre`,
+        detail: `${laceLayout.tabs.length} tabs · target ${len(targetSpacing)}, actual ${len(laceLayout.spacing)} centre-to-centre`,
         targetSpacingMm: targetSpacing,
         cordLengthMm,
       })
@@ -521,7 +522,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
       const notes: string[] = []
       if (zipperSeams.length > 0) {
         notes.push(
-          `Zipper seam: ${roundMm(tapeWidthMm)} mm tape, ${roundMm(visibleWidthMm)} mm visible.`,
+          `Zipper seam: ${len(tapeWidthMm)} tape, ${len(visibleWidthMm)} visible.`,
         )
       }
       pieces.push(
@@ -638,15 +639,15 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           'Top long edge joins the camera-side panel; bottom long edge joins the far side.',
           'Notches run across both long edges.',
           'Cut two strips from this piece: one outer strip and one inner strip. The inner strip can be a different fabric; it acts as a lining.',
-          'Cut the outer and inner strips about 50 mm longer than the listed length; the extra is mostly trimmed at the hydration-port overlap.',
+          `Cut the outer and inner strips about ${len(50)} longer than the listed length; the extra is mostly trimmed at the hydration-port overlap.`,
           'Padding may be several sections, especially pieces cut to the length of each side. It is only needed where the bag touches frame tubes, but extra padding elsewhere adds optional structure.',
           'Sew the inner and outer strips good sides together at one short end, fold so the bad sides face, glue the padding between them, then stitch around the assembly with a smaller seam allowance before joining it to the panels.',
           hydrationPortMm
-            ? `Leave the short ends open; start and finish at the hydration port and close the loop with the ${HYDRATION_PORT_OVERLAP_MM} mm folded overlap while sewing the zipper-side seam.`
+            ? `Leave the short ends open; start and finish at the hydration port and close the loop with the ${len(HYDRATION_PORT_OVERLAP_MM)} folded overlap while sewing the zipper-side seam.`
             : 'Leave the short ends open; join them while sewing the camera-side seam.',
           ...(hydrationPortMm
             ? [
-                `The ${HYDRATION_PORT_OVERLAP_MM} mm overlap is included at the hydration-port join.`,
+                `The ${len(HYDRATION_PORT_OVERLAP_MM)} overlap is included at the hydration-port join.`,
               ]
             : []),
         ],
@@ -672,7 +673,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
             },
           ],
           notes: [
-            `Free edge along the chord: turn under ${SA} mm and leave it unsewn; sew the garage to the panel with a smaller seam allowance so the perimeter seam can catch the free edge later.`,
+            `Free edge along the chord: turn under ${len(SA)} and leave it unsewn; sew the garage to the panel with a smaller seam allowance so the perimeter seam can catch the free edge later.`,
           ],
         }),
       )
@@ -704,7 +705,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           notches: [],
           quantity: 2,
           notes: [
-            `Cut size: ${roundMm(fittedEndFabricMm + 2 * SA)} mm × ${roundMm(tapeWidthMm)} mm; finished tab: ${roundMm(fittedEndFabricMm)} mm × ${roundMm(tapeWidthMm)} mm.`,
+            `Cut size: ${len(fittedEndFabricMm + 2 * SA)} × ${len(tapeWidthMm)}; finished tab: ${len(fittedEndFabricMm)} × ${len(tapeWidthMm)}.`,
             'No seam allowance on the long edges; they match the tape width. The seam allowance is on the two short ends.',
             'With good sides together, sew one tab to each end of the zipper tape, turn the tab right side out and topstitch.',
           ],
@@ -747,11 +748,9 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           name: 'Fabric estimate',
           quantity: 1,
           color,
-          detail: `Cut a piece about ${Math.round(
-            layout.widthMm,
-          )} mm wide × ${Math.round(
+          detail: `Cut a piece about ${len(layout.widthMm)} wide × ${len(
             layout.lengthMm,
-          )} mm long from ${FABRIC_WIDTH_MM} mm wide fabric. Pieces: ${[
+          )} long from ${len(FABRIC_WIDTH_MM)} wide fabric. Pieces: ${[
             ...group.names,
           ].join(', ')}.${layout.fitsWidth ? '' : ' One or more pieces are wider than the fabric; use a wider fabric or add a join.'}`,
         },
@@ -765,20 +764,20 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
       bom.push({
         name: 'Foam padding',
         quantity: 1,
-        detail: `${roundMm(PADDING_THICKNESS_MM)} mm thick, ${roundMm(paddingWidthMm)} mm wide × ${roundMm(perimeterMm)} mm long; ${roundMm(PADDING_NARROWER_MM)} mm narrower than the ${roundMm(thicknessMm)} mm bag depth. Several sections are fine, especially pieces cut to the length of each side. Padding is only needed where the bag touches frame tubes, but extra padding elsewhere adds optional structure.`,
+        detail: `${len(PADDING_THICKNESS_MM)} thick, ${len(paddingWidthMm)} wide × ${len(perimeterMm)} long; ${len(PADDING_NARROWER_MM)} narrower than the ${len(thicknessMm)} bag depth. Several sections are fine, especially pieces cut to the length of each side. Padding is only needed where the bag touches frame tubes, but extra padding elsewhere adds optional structure.`,
       })
     }
     bom.push({
       name: 'Edge binding',
       quantity: 1,
-      detail: `Approx. ${roundMm(edgeBindingLengthMm)} mm (2 × ${roundMm(perimeterMm)} mm panel seams + ${EDGE_BINDING_OVERLAP_MM} mm overlap) to bind both inner panel seams.`,
+      detail: `Approx. ${len(edgeBindingLengthMm)} (2 × ${len(perimeterMm)} panel seams + ${len(EDGE_BINDING_OVERLAP_MM)} overlap) to bind both inner panel seams.`,
     })
     if (zipperMm) {
       const openingMm = distance(zipperMm.start, zipperMm.end)
       bom.push({
         name: 'Zipper',
         quantity: 1,
-        detail: `${roundMm(tapeWidthMm)} mm tape, ${roundMm(zipperLengthMm)} mm long in a ${roundMm(openingMm)} mm opening. Order at least ${roundMm(zipperLengthMm + 50)} mm.`,
+        detail: `${len(tapeWidthMm)} tape, ${len(zipperLengthMm)} long in a ${len(openingMm)} opening. Order at least ${len(zipperLengthMm + 50)}.`,
       })
     }
 
@@ -800,36 +799,36 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
             ? 'Lace-on webbing tabs'
             : `Lace-on webbing tabs ${index + 1}`,
         quantity: totalTabs,
-        detail: `${roundMm(LACE_TAB_LENGTH_MM)} mm long × ${roundMm(LACE_TAB_WIDTH_MM)} mm wide each; ${tabsPerPanel} per side panel (${totalTabs} total). Need ${roundMm(webbingLengthMm)} mm of webbing, cut into ${totalTabs} × ${roundMm(LACE_TAB_LENGTH_MM)} mm pieces. Fold each in half to a ${roundMm(LACE_TAB_LOOP_MM)} mm loop; ${SA} mm seam allowance leaves a ${roundMm(LACE_TAB_LOOP_MM - SA)} mm loop for the lace. Target ${roundMm(data.targetSpacingMm)} mm, actual ${roundMm(data.layout.spacing)} mm centre-to-centre${data.markId ? `, placed at ${data.markId}` : ''}.`,
+        detail: `${len(LACE_TAB_LENGTH_MM)} long × ${len(LACE_TAB_WIDTH_MM)} wide each; ${tabsPerPanel} per side panel (${totalTabs} total). Need ${len(webbingLengthMm)} of webbing, cut into ${totalTabs} × ${len(LACE_TAB_LENGTH_MM)} pieces. Fold each in half to a ${len(LACE_TAB_LOOP_MM)} loop; ${len(SA)} seam allowance leaves a ${len(LACE_TAB_LOOP_MM - SA)} loop for the lace. Target ${len(data.targetSpacingMm)}, actual ${len(data.layout.spacing)} centre-to-centre${data.markId ? `, placed at ${data.markId}` : ''}.`,
       })
       bom.push({
         name: laceData.length === 1 ? 'Lace cord' : `Lace cord ${index + 1}`,
         quantity: 1,
-        detail: `Approx. ${roundMm(data.cordLengthMm * 2)} mm for ${tabsPerPanel} tabs on each side panel.`,
+        detail: `Approx. ${len(data.cordLengthMm * 2)} for ${tabsPerPanel} tabs on each side panel.`,
       })
     })
 
     const notes = [
-      `Cut lines include a ${SA} mm seam allowance; dashed lines are seam lines.`,
+      `Cut lines include a ${len(SA)} seam allowance; dashed lines are seam lines.`,
       'Velcro, lace and the zipper are BOM items. Dashed velcro/lace guides are placement references, not cut lines.',
       'Placement guides are repeated on both side panels; hardware quantities include both sides.',
       'Far-side pieces are mirror-reversed horizontally so they can be cut with the fabric right side up.',
-      'Fabric estimates assume 1524 mm-wide fabric, allow pieces to be rotated, and leave about 13 mm between pieces. Actual amounts depend on grain direction and how you nest the pieces; if in doubt, cut the pattern pieces and arrange them on a table to get your own estimate.',
+      `Fabric estimates assume ${len(1524)}-wide fabric, allow pieces to be rotated, and leave about ${len(13)} between pieces. Actual amounts depend on grain direction and how you nest the pieces; if in doubt, cut the pattern pieces and arrange them on a table to get your own estimate.`,
       'The perimeter strip estimate includes both outer and inner strips in the side-panel colour; if you line it with a different fabric, treat that portion separately.',
     ]
     if (hydrationPortMm) {
       notes.push(
-        `Hydration port: the perimeter strip starts at the port and overlaps by ${HYDRATION_PORT_OVERLAP_MM} mm at the join. The strip seam is ${roundMm(stripLengthMm)} mm for the ${roundMm(perimeterMm)} mm perimeter.`,
+        `Hydration port: the perimeter strip starts at the port and overlaps by ${len(HYDRATION_PORT_OVERLAP_MM)} at the join. The strip seam is ${len(stripLengthMm)} for the ${len(perimeterMm)} perimeter.`,
       )
     }
     if (zipperMm) {
       const openingMm = distance(zipperMm.start, zipperMm.end)
       notes.push(
-        `The zipper seam is the panel centreline. Both pieces have ${SA} mm allowances, so a ${roundMm(tapeWidthMm)} mm tape leaves ${roundMm(visibleWidthMm)} mm visible.`,
+        `The zipper seam is the panel centreline. Both pieces have ${len(SA)} allowances, so a ${len(tapeWidthMm)} tape leaves ${len(visibleWidthMm)} visible.`,
       )
       if (fittedEndFabricMm > 0) {
         notes.push(
-          `The zipper itself is ${roundMm(zipperLengthMm)} mm long in a ${roundMm(openingMm)} mm opening. Sew a ${roundMm(fittedEndFabricMm)} mm × ${roundMm(tapeWidthMm)} mm fabric tab to each end. Cut the tab flush with the tape's long edges (no seam allowance there).`,
+          `The zipper itself is ${len(zipperLengthMm)} long in a ${len(openingMm)} opening. Sew a ${len(fittedEndFabricMm)} × ${len(tapeWidthMm)} fabric tab to each end. Cut the tab flush with the tape's long edges (no seam allowance there).`,
         )
       }
     } else {
@@ -853,16 +852,16 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
     }
     if (garages.some((garage) => garage.panel)) {
       notes.push(
-        `Zipper garage free edge: turn under ${SA} mm and leave it unsewn. Sew the garage to the panel with a smaller seam allowance so the perimeter seam can catch the free edge later. The side panel is cut underneath the overlay.`,
+        `Zipper garage free edge: turn under ${len(SA)} and leave it unsewn. Sew the garage to the panel with a smaller seam allowance so the perimeter seam can catch the free edge later. The side panel is cut underneath the overlay.`,
       )
     }
     if (!hasPadding) {
       notes.push(
-        `Bag depth is ${roundMm(PADDING_NARROWER_MM)} mm or less, so there is no room for the foam padding.`,
+        `Bag depth is ${len(PADDING_NARROWER_MM)} or less, so there is no room for the foam padding.`,
       )
     }
     notes.push(
-      `Edge binding: allow about ${roundMm(edgeBindingLengthMm)} mm to bind both inner panel seams.`,
+      `Edge binding: allow about ${len(edgeBindingLengthMm)} to bind both inner panel seams.`,
     )
 
     const cameraPieces = pieces.filter((piece) => piece.group === 'camera')
@@ -963,8 +962,8 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         summary:
           'Print the far-side pattern at 100%, trim off the seam allowance for the test fit and check the paper panel on the frame before cutting fabric.',
         instructions: [
-          'Print the far-side pages from the pattern PDF at 100% actual size and check the 50 mm scale bar.',
-          'Cut out the far-side pieces, then trim off the 10 mm seam allowance along the dashed seam line so the paper matches the finished bag size.',
+          `Print the far-side pages from the pattern PDF at 100% actual size and check the ${len(50)} scale bar.`,
+          `Cut out the far-side pieces, then trim off the ${len(10)} seam allowance along the dashed seam line so the paper matches the finished bag size.`,
           'Tape the trimmed pieces together and test the paper panel on the frame in its final position.',
           'A bit too small is better than a bit too big. When perfectly flat the paper should not overlap the frame tubes. It may be helpful to tape or glue the pattern to cardboard for this step. If the fit needs changing, adjust the bag outline in the app, regenerate the pattern and print a new test panel.',
         ],
@@ -977,12 +976,12 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         id: 'cut',
         title: 'Cut the fabric pieces',
         summary:
-          'Tape the pattern pieces together, cut the fabric and piece the outer and inner perimeter strips if needed. Leave the strips about 50 mm longer than the pattern.',
+          `Tape the pattern pieces together, cut the fabric and piece the outer and inner perimeter strips if needed. Leave the strips about ${len(50)} longer than the pattern.`,
         instructions: [
-          'Tape all pattern pages together and cut the required fabric pieces in the quantities shown. Keep the 10 mm seam allowance on the solid cut line.',
+          `Tape all pattern pages together and cut the required fabric pieces in the quantities shown. Keep the ${len(10)} seam allowance on the solid cut line.`,
           'If your fabric is not long or wide enough to cut the perimeter strip in one piece, cut several sections and sew them together until both the outer and inner strips are long enough.',
           'The inner and outer perimeter strips must be continuous at this point.',
-          'Leave the outer and inner perimeter strips about 50 mm longer than the pattern length. The extra is trimmed when you close the loop at the hydration port.',
+          `Leave the outer and inner perimeter strips about ${len(50)} longer than the pattern length. The extra is trimmed when you close the loop at the hydration port.`,
           'Cut the padding. It can be several pieces because it will be glued to the fabric.',
           'Transfer the notches.',
         ],
@@ -1003,7 +1002,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         summary: 'Join the split body pieces back together, press the seams and topstitch them before installing the zipper.',
         instructions: [
           `Lay out the camera-side split pieces${mirrorSplitsToFarSide ? ' and the mirrored far-side split pieces' : ''}.`,
-          'With right sides together, sew each split seam with a 10 mm allowance, matching the split notch IDs.',
+          `With right sides together, sew each split seam with a ${len(10)} allowance, matching the split notch IDs.`,
           'Press each seam open so the panel lies flat.',
           'Topstitch along both sides of each split seam.',
         ],
@@ -1028,7 +1027,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           'The zipper should be fully closed, with the pull somewhere around the middle of the tape.',
           ...(fittedEndFabricMm > 0
             ? [
-                `Take one ${roundMm(fittedEndFabricMm + 2 * SA)} mm × ${roundMm(tapeWidthMm)} mm end-fabric tab (${roundMm(fittedEndFabricMm)} mm finished length plus ${SA} mm seam allowance at each short end). Place the good side of the tab against the good side of the zipper tape at one end. Sew across the end, turn the tab right side out and topstitch. Repeat at the other end.`,
+                `Take one ${len(fittedEndFabricMm + 2 * SA)} × ${len(tapeWidthMm)} end-fabric tab (${len(fittedEndFabricMm)} finished length plus ${len(SA)} seam allowance at each short end). Place the good side of the tab against the good side of the zipper tape at one end. Sew across the end, turn the tab right side out and topstitch. Repeat at the other end.`,
               ]
             : []),
         ],
@@ -1046,7 +1045,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         instructions: [
           'Before sewing, check the zipper orientation so that the pull finishes inside the garage added in the next step.',
           'Sew one side of the zipper tape to the upper piece, then the other side to the lower piece. Work from the same end so the pieces stay aligned.',
-          `If your zipper tape is ${roundMm(tapeWidthMm)} mm wide and you have used ${SA} mm seam allowances, there should now be ${roundMm(visibleWidthMm)} mm of zipper showing.`,
+          `If your zipper tape is ${len(tapeWidthMm)} wide and you have used ${len(SA)} seam allowances, there should now be ${len(visibleWidthMm)} of zipper showing.`,
           'Topstitch along both sides of the zipper.',
           'Compare the assembled camera side with the far-side pattern; the outlines should be the same size.',
         ],
@@ -1064,9 +1063,9 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         title: 'Add the zipper garage',
         summary: 'Turn under the free edge, sew the garage down with a smaller seam allowance and leave the free edge unsewn for the perimeter seam.',
         instructions: [
-          `Turn the free edge of the garage under by ${SA} mm and press and stitch.`,
+          `Turn the free edge of the garage under by ${len(SA)} and press and stitch.`,
           'Place the garage right side up over the zipper end, matching its notches to the panel.',
-          'Sew the garage to the panel with a smaller seam allowance than the final 10 mm join.',
+          `Sew the garage to the panel with a smaller seam allowance than the final ${len(10)} join.`,
           'Leave the free edge unsewn, obviously',
         ],
         pieceIds: garagePieces.map((piece) => piece.id),
@@ -1124,7 +1123,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
       }
       if (laceData.length > 0) {
         hardwareInstructions.push(
-          `Cut each lace tab to ${roundMm(LACE_TAB_LENGTH_MM)} mm. Fold it in half at the mark, with the folded edge toward the bag centre and the free ends pointing outward. The ${roundMm(LACE_TAB_LOOP_MM)} mm loop loses ${SA} mm to the seam allowance, leaving a ${roundMm(LACE_TAB_LOOP_MM - SA)} mm loop for the lace.`,
+          `Cut each lace tab to ${len(LACE_TAB_LENGTH_MM)}. Fold it in half at the mark, with the folded edge toward the bag centre and the free ends pointing outward. The ${len(LACE_TAB_LOOP_MM)} loop loses ${len(SA)} to the seam allowance, leaving a ${len(LACE_TAB_LOOP_MM - SA)} loop for the lace.`,
         )
       }
       hardwareInstructions.push(
@@ -1159,14 +1158,14 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         hasPadding
           ? 'The inner and outer strips must be continuous at this point, if you needed to sew several pieces together to get the required length, that should be done. The padding may be several pieces as it will be glued in.'
           : 'The inner and outer strips must be continuous at this point, if you needed to sew several pieces together to get the required length, that should be done.',
-        'Place the good sides of the inner and outer perimeter strips together and sew them together across one short end with a 10 mm seam allowance.',
+        `Place the good sides of the inner and outer perimeter strips together and sew them together across one short end with a ${len(10)} seam allowance.`,
         'Fold the joined strips apart so their bad (wrong) sides face each other.',
         ...(hasPadding
           ? [
-              `Using spray glue or rubber cement, glue the ${roundMm(PADDING_THICKNESS_MM)} mm foam padding between the two strips. The foam should be centred and butted up against the sewn edge. You will end up with a long unpadded tail. This is fine; it will mostly be trimmed when you close the loop.`,
+              `Using spray glue or rubber cement, glue the ${len(PADDING_THICKNESS_MM)} foam padding between the two strips. The foam should be centred and butted up against the sewn edge. You will end up with a long unpadded tail. This is fine; it will mostly be trimmed when you close the loop.`,
             ]
           : []),
-        'Run a stitch around the assembly with a smaller seam allowance than the final 10 mm join.',
+        `Run a stitch around the assembly with a smaller seam allowance than the final ${len(10)} join.`,
         hydrationPortMm
           ? 'Leave the other short end open. The loop is closed at the H1 hydration port while sewing the zipper side.'
           : 'Leave the other short end open. The loop is closed while sewing the zipper side.',
@@ -1196,11 +1195,11 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         ...(hydrationPortMm
           ? [
               'Sew in the direction that leaves the top-tube section for last when the hydration port is at the head tube.',
-              'When you return to the port, trim the strip to leave about 20 mm: fold 10 mm under and overlap the starting end by about 10 mm. Instead of folding the end under, you can finish the raw trimmed edge with a short piece of binding.',
+              `When you return to the port, trim the strip to leave about ${len(20)}: fold ${len(10)} under and overlap the starting end by about ${len(10)}. Instead of folding the end under, you can finish the raw trimmed edge with a short piece of binding.`,
               'Finish sewing the end down over the start. This closes the strip loop and puts the overlap at the hydration port.',
             ]
           : [
-              'Sew the full seam with a 10 mm allowance and join the strip ends at the marked join.',
+              `Sew the full seam with a ${len(10)} allowance and join the strip ends at the marked join.`,
             ]),
         ...(zipperMm
           ? []
@@ -1228,8 +1227,8 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           ? 'Start sewing at the bottom of the hydration port, working your way around the perimeter and matching every notch.'
           : 'Start sewing at the marked strip join, working your way around the perimeter and matching every notch.',
         zipperMm
-          ? 'Sew the full seam with a 10 mm allowance, ensuring hardware and notches align as you go, backstitching at both ends.'
-          : `Sew the seam but leave a ${TURNING_GAP_MM} mm turning gap. Backstitch on both sides of the gap.`,
+          ? `Sew the full seam with a ${len(10)} allowance, ensuring hardware and notches align as you go, backstitching at both ends.`
+          : `Sew the seam but leave a ${len(TURNING_GAP_MM)} turning gap. Backstitch on both sides of the gap.`,
       ],
       pieceIds: [
         ...farPieces.map((piece) => piece.id),

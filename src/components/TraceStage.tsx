@@ -30,6 +30,8 @@ import { VelcroShape } from './VelcroShape'
 import { LaceTabs } from './LaceTabs'
 import { LaceCord } from './LaceCord'
 import { withAlpha } from '../lib/color'
+import { formatLength } from '../lib/units'
+import { useUnits } from '../store/units'
 import {
   DEFAULT_COLORS,
   HYDRATION_PORT_COLOR,
@@ -140,6 +142,7 @@ export function TraceStage({
   const canUndo = useProjectStore((s) => s.past.length > 0)
   const canRedo = useProjectStore((s) => s.future.length > 0)
   const features = useProjectStore((s) => s.features)
+  const units = useUnits()
   const pendingFeature = useProjectStore((s) => s.pendingFeature)
   const editingTarget = useProjectStore((s) => s.editingTarget)
   const addFeaturePoint = useProjectStore((s) => s.addFeaturePoint)
@@ -1238,7 +1241,7 @@ export function TraceStage({
                     paintOrder="stroke"
                     style={{ pointerEvents: 'none' }}
                   >
-                    {`zipper · ${Math.round(zipperVisibleMm)} mm`}
+                    {`zipper · ${formatLength(zipperVisibleMm, units)}`}
                   </text>
                 )}
                 <line
@@ -1684,7 +1687,7 @@ export function TraceStage({
                 const lx = mx + dx * 18 * inv
                 const ly = my + dy * 18 * inv
                 const label = mmPerPx
-                  ? `${Math.round(pxEdges[i] * mmPerPx)} mm`
+                  ? formatLength(pxEdges[i] * mmPerPx, units)
                   : `${Math.round(pxEdges[i])} px`
                 return (
                   <text

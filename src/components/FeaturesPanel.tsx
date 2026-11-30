@@ -1,4 +1,5 @@
 import { useProjectStore } from '../store/project'
+import { useUnits } from '../store/units'
 import { FEATURE_FLAGS } from '../featureFlags'
 import { FEATURE_LABELS } from '../featureLabels'
 import { area, mmPerPxFromEdge, scaleToMm } from '../geometry/polygon'
@@ -28,6 +29,13 @@ import {
 import type { BagFeature } from '../model'
 import type { Pt } from '../geometry/types'
 import {
+  formatLength,
+  inputLengthValue,
+  inputStep,
+  parseInputLength,
+  unitLabel,
+} from '../lib/units'
+import {
   DEFAULT_COLORS,
   HYDRATION_PORT_COLOR,
   PANEL_KEY,
@@ -35,7 +43,7 @@ import {
   ZIPPER_KEY,
   defaultColorForKind,
 } from '../patternColors'
-import { fmtMm, fmtVolume, round1 } from '../lib/format'
+import { fmtVolume, round1 } from '../lib/format'
 import { BodyEdgeTable } from './BodyEdgeTable'
 import { BodyEditorGuide } from './BodyEditorGuide'
 import { DimensionsFields } from './DimensionsFields'
@@ -145,6 +153,8 @@ export function FeaturesPanel() {
     mmPerPx != null && thicknessMm > 0
       ? (area(scaleToMm(polygon, mmPerPx)) * thicknessMm) / 1_000_000
       : null
+  const units = useUnits()
+  const label = unitLabel(units)
   const zipperFeature = features.find((feature) => feature.kind === 'zipper') ?? null
   const hydrationPortFeature =
     features.find((feature) => feature.kind === 'hydration-port') ?? null
@@ -208,7 +218,7 @@ export function FeaturesPanel() {
   const pendingLineLength =
     pendingLine && pendingLine.lengthPx > 0.5
       ? mmPerPx != null
-        ? fmtMm(pendingLine.lengthPx * mmPerPx)
+        ? formatLength(pendingLine.lengthPx * mmPerPx, units)
         : `${Math.round(pendingLine.lengthPx)} px`
       : null
 
@@ -225,16 +235,19 @@ export function FeaturesPanel() {
 
   const featureMeta = (feature: BagFeature) => {
     if (feature.kind === 'zipper') {
-      return `${Math.round(effectiveZipperInsetMm(feature))} mm from edge`
+      return `${formatLength(effectiveZipperInsetMm(feature), units)} from edge`
     }
     if (feature.kind === 'velcro-strap') {
-      return `${round1(feature.widthMm ?? velcroWidthMm)} mm`
+      return formatLength(feature.widthMm ?? velcroWidthMm, units)
     }
     if (feature.kind === 'lace-on') {
-      return `${round1(feature.spacingMm ?? LACE_TARGET_SPACING_MM)} mm target`
+      return `${formatLength(
+        feature.spacingMm ?? LACE_TARGET_SPACING_MM,
+        units,
+      )} target`
     }
     if (feature.kind === 'hydration-port') {
-      return `${HYDRATION_PORT_OVERLAP_MM} mm overlap`
+      return `${formatLength(HYDRATION_PORT_OVERLAP_MM, units)} overlap`
     }
     if (feature.kind === 'zipper-garage' || feature.kind === 'split-piece') {
       if (feature.points.length < 2) return null
@@ -262,35 +275,45 @@ export function FeaturesPanel() {
       return (
         <>
           <label className="field">
-            <span>Zipper tape width (mm)</span>
+            <span>Zipper tape width ({label})</span>
             <input
               type="number"
-              min={1}
-              step={0.1}
-              value={round1(zipperWidthOf(feature))}
-              onChange={(e) => setZipperWidth(feature.id, Number(e.target.value))}
+              min={units === 'metric' ? 1 : 1 / 16}
+              step={inputStep(units)}
+              value={inputLengthValue(zipperWidthOf(feature), units)}
+              onChange={(e) =>
+                setZipperWidth(
+                  feature.id,
+                  parseInputLength(e.target.value, units),
+                )
+              }
             />
           </label>
           <p className="readout">
-            Visible width {round1(zipperVisibleWidthOf(feature))} mm
+            Visible width {formatLength(zipperVisibleWidthOf(feature), units)}
           </p>
           <p className="hint">
-            Uses the standard {SEAM_ALLOWANCE_MM} mm seam allowance on each side.
+            Uses the standard {formatLength(SEAM_ALLOWANCE_MM, units)} seam
+            allowance on each side.
           </p>
           {zipperVisibleWidthOf(feature) <= 0 && (
             <p className="hint">
-              The two {SEAM_ALLOWANCE_MM} mm seam allowances use up the tape width, leaving no visible zipper.
+              The two {formatLength(SEAM_ALLOWANCE_MM, units)} seam allowances use
+              up the tape width, leaving no visible zipper.
             </p>
           )}
           <label className="field">
-            <span>Fabric at each end (mm)</span>
+            <span>Fabric at each end ({label})</span>
             <input
               type="number"
               min={0}
-              step={0.5}
-              value={round1(endFabricMm)}
+              step={inputStep(units)}
+              value={inputLengthValue(endFabricMm, units)}
               onChange={(e) =>
-                setZipperEndFabric(feature.id, Number(e.target.value))
+                setZipperEndFabric(
+                  feature.id,
+                  parseInputLength(e.target.value, units),
+                )
               }
             />
           </label>
@@ -300,17 +323,23 @@ export function FeaturesPanel() {
           </p>
           {run && openingMm != null && (
             <p className="readout">
-              {round1(run.teethLength)} mm tape in a {round1(openingMm)} mm opening
+              {formatLength(run.teethLength, units)} tape in a{' '}
+              {formatLength(openingMm, units)} opening
             </p>
           )}
           <label className="field">
-            <span>Inset from top edge (mm)</span>
+            <span>Inset from top edge ({label})</span>
             <input
               type="number"
-              min={1}
-              step={0.1}
-              value={round1(effectiveZipperInsetMm(feature))}
-              onChange={(e) => setZipperInset(feature.id, Number(e.target.value))}
+              min={units === 'metric' ? 1 : 1 / 16}
+              step={inputStep(units)}
+              value={inputLengthValue(effectiveZipperInsetMm(feature), units)}
+              onChange={(e) =>
+                setZipperInset(
+                  feature.id,
+                  parseInputLength(e.target.value, units),
+                )
+              }
             />
           </label>
           <p className="hint">Or drag the zipper line up or down on the photo.</p>
@@ -327,8 +356,9 @@ export function FeaturesPanel() {
     if (feature.kind === 'hydration-port') {
       return (
         <p className="hint">
-          The strip ends meet here and overlap by {HYDRATION_PORT_OVERLAP_MM} mm.
-          That overlap is already included in the strip length.
+          The strip ends meet here and overlap by{' '}
+          {formatLength(HYDRATION_PORT_OVERLAP_MM, units)}. That overlap is
+          already included in the strip length.
         </p>
       )
     }
@@ -337,18 +367,24 @@ export function FeaturesPanel() {
       return (
         <>
           <label className="field">
-            <span>Strap width (mm)</span>
+            <span>Strap width ({label})</span>
             <input
               type="number"
-              min={1}
-              step={0.1}
-              value={round1(feature.widthMm ?? velcroWidthMm)}
-              onChange={(e) => setFeatureWidth(feature.id, Number(e.target.value))}
+              min={units === 'metric' ? 1 : 1 / 16}
+              step={inputStep(units)}
+              value={inputLengthValue(feature.widthMm ?? velcroWidthMm, units)}
+              onChange={(e) =>
+                setFeatureWidth(
+                  feature.id,
+                  parseInputLength(e.target.value, units),
+                )
+              }
             />
           </label>
           <p className="hint">
-            The exposed length is {fmtMm(VELCRO_STRAP_HEIGHT_MM)}, enough to wrap a
-            34.9 mm tube with overlap. Trim it to fit.
+            The exposed length is {formatLength(VELCRO_STRAP_HEIGHT_MM, units)},
+            enough to wrap a {formatLength(34.9, units)} tube with overlap. Trim
+            it to fit.
           </p>
         </>
       )
@@ -365,7 +401,7 @@ export function FeaturesPanel() {
       const freeEdgeLabel =
         freeEdgePx != null
           ? mmPerPx != null
-            ? fmtMm(freeEdgePx * mmPerPx)
+            ? formatLength(freeEdgePx * mmPerPx, units)
             : `${Math.round(freeEdgePx)} px`
           : null
       const garageAngle = garage ? absoluteAngleFromHorizontal(garage.a, garage.b) : null
@@ -418,7 +454,7 @@ export function FeaturesPanel() {
       const splitLengthLabel =
         chordPx != null
           ? mmPerPx != null
-            ? fmtMm(chordPx * mmPerPx)
+            ? formatLength(chordPx * mmPerPx, units)
             : `${Math.round(chordPx)} px`
           : null
       return (
@@ -453,14 +489,17 @@ export function FeaturesPanel() {
     return (
       <>
         <label className="field">
-          <span>Target spacing (mm)</span>
+          <span>Target spacing ({label})</span>
           <input
             type="number"
-            min={Math.ceil(LACE_TAB_WIDTH_MM) + 1}
-            step={1}
-            value={round1(targetSpacing)}
+            min={units === 'metric' ? Math.ceil(LACE_TAB_WIDTH_MM) + 1 : 13 / 16}
+            step={inputStep(units)}
+            value={inputLengthValue(targetSpacing, units)}
             onChange={(e) =>
-              setFeatureSpacing(feature.id, Number(e.target.value))
+              setFeatureSpacing(
+                feature.id,
+                parseInputLength(e.target.value, units),
+              )
             }
           />
         </label>
@@ -470,9 +509,10 @@ export function FeaturesPanel() {
         </p>
         <p className="readout">
           {layout
-            ? `${tabCount} tab${tabCount === 1 ? '' : 's'} · actual ${round1(
+            ? `${tabCount} tab${tabCount === 1 ? '' : 's'} · actual ${formatLength(
                 layout.spacing,
-              )} mm apart`
+                units,
+              )} apart`
             : 'Tabs fit to the selected edge.'}
         </p>
         <p className="hint">Select a different edge to move the tabs.</p>
@@ -491,14 +531,14 @@ export function FeaturesPanel() {
           </p>
           {pending.kind === 'velcro-strap' && (
             <label className="field">
-              <span>{pending.editId ? 'Strap width (mm)' : 'Default strap width (mm)'}</span>
+              <span>{pending.editId ? 'Strap width' : 'Default strap width'} ({label})</span>
               <input
                 type="number"
-                min={1}
-                step={0.1}
-                value={pendingVelcroWidth}
+                min={units === 'metric' ? 1 : 1 / 16}
+                step={inputStep(units)}
+                value={inputLengthValue(pendingVelcroWidth, units)}
                 onChange={(e) => {
-                  const value = Number(e.target.value)
+                  const value = parseInputLength(e.target.value, units)
                   if (pending.editId) setFeatureWidth(pending.editId, value)
                   else setVelcroWidth(value)
                 }}
@@ -507,16 +547,18 @@ export function FeaturesPanel() {
           )}
           {pending.kind === 'lace-on' && (
             <p className="hint">
-              3/4 in webbing, {Math.round(LACE_TARGET_SPACING_MM)} mm target
-              centre-to-centre spacing, 1/2 in from each end. The actual spacing
-              may shift slightly so the tabs fit the edge evenly. Edges with
-              velcro or another lace-on can't be used.
+              {formatLength(LACE_TAB_WIDTH_MM, units)} webbing,{' '}
+              {formatLength(LACE_TARGET_SPACING_MM, units)} target
+              centre-to-centre spacing, {formatLength(LACE_MARGIN_MM, units)}{' '}
+              from each end. The actual spacing may shift slightly so the tabs fit
+              the edge evenly. Edges with velcro or another lace-on can't be used.
             </p>
           )}
           {pending.kind === 'hydration-port' && (
             <p className="hint">
-              The strip ends overlap by {HYDRATION_PORT_OVERLAP_MM} mm at this join.
-              Only one hydration port is allowed.
+              The strip ends overlap by{' '}
+              {formatLength(HYDRATION_PORT_OVERLAP_MM, units)} at this join. Only
+              one hydration port is allowed.
             </p>
           )}
           <p className="readout">{instruction}</p>
@@ -571,7 +613,7 @@ export function FeaturesPanel() {
                 className="btn"
                 onClick={() => setZipperInset(editingFeature.id, ZIPPER_INSET_MM)}
               >
-                Reset inset to 1 in
+                Reset inset to {formatLength(ZIPPER_INSET_MM, units)}
               </button>
             ) : (
               <button

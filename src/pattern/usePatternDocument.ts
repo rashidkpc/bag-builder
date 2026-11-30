@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useProjectStore } from '../store/project'
+import { useUnits } from '../store/units'
 import { buildPatternDocument } from './buildPattern'
 
 /** Build the current pattern document from the persisted project state. */
@@ -11,6 +12,7 @@ export function usePatternDocument() {
   const velcroWidthMm = useProjectStore((s) => s.velcroWidthMm)
   const mirrorSplitsToFarSide = useProjectStore((s) => s.mirrorSplitsToFarSide)
   const patternColors = useProjectStore((s) => s.patternColors)
+  const units = useUnits()
 
   return useMemo(
     () =>
@@ -22,6 +24,7 @@ export function usePatternDocument() {
         velcroWidthMm,
         mirrorSplitsToFarSide,
         patternColors,
+        units,
       }),
     [
       polygon,
@@ -31,6 +34,7 @@ export function usePatternDocument() {
       velcroWidthMm,
       mirrorSplitsToFarSide,
       patternColors,
+      units,
     ],
   )
 }

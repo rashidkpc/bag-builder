@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import App from './App'
 import { useProjectStore } from './store/project'
+import { useUnitStore } from './store/units'
 
 vi.mock('./lib/image', () => ({
   loadImageFile: vi.fn(async () => ({
@@ -22,6 +23,7 @@ describe('App', () => {
     localStorage.clear()
     window.location.hash = ''
     useProjectStore.getState().reset()
+    useUnitStore.setState({ units: 'metric' })
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}
@@ -306,5 +308,51 @@ describe('App', () => {
     expect(
       await screen.findByRole('heading', { name: 'Pattern pieces' }),
     ).toBeTruthy()
+  })
+
+  it('switches displayed measurements between metric and imperial', async () => {
+    useProjectStore.setState({
+      image: null,
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      calibration: { edge: 0, lengthMm: 500 },
+      thicknessMm: 50,
+      confirmedMeasurements: null,
+      editingTarget: { kind: 'body' },
+      features: [
+        {
+          id: 'zip',
+          kind: 'zipper',
+          points: [],
+          insetMm: 25.4,
+          widthMm: 33.3,
+        },
+        {
+          id: 'hydration',
+          kind: 'hydration-port',
+          points: [{ x: 50, y: 0 }],
+        },
+      ],
+    })
+
+    render(<App />)
+    expect(await screen.findByLabelText('Measured length (mm)')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'in' }))
+
+    expect(
+      (screen.getByLabelText('Measured length (in)') as HTMLInputElement).value,
+    ).toBe('19.6875')
+    expect(
+      (screen.getByLabelText('Thickness (in)') as HTMLInputElement).value,
+    ).toBe('1.9375')
+    expect(screen.getAllByText('19 11/16 in').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'mm' }))
+    expect(screen.getByLabelText('Measured length (mm)')).toBeTruthy()
   })
 })

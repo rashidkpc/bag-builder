@@ -1,4 +1,4 @@
-import { SEAM_ALLOWANCE_MM } from '../model'
+import { PADDING_THICKNESS_MM, SEAM_ALLOWANCE_MM } from '../model'
 import type { AssemblyPanelDiagram, AssemblyStep, PatternPiece } from '../pattern/types'
 import type { ReactNode } from 'react'
 import type { Pt } from '../geometry/types'
@@ -6,6 +6,8 @@ import { area } from '../geometry/polygon'
 import { boundsOf } from '../pattern/dimensions'
 import { NOTCH_COLORS, PLACEMENT_COLORS } from '../pattern/markColors'
 import { HYDRATION_PORT_COLOR } from '../patternColors'
+import { formatLength } from '../lib/units'
+import { useUnits } from '../store/units'
 
 const PIECE_FILL = '#f0efeb'
 const PIECE_STROKE = '#1b1a18'
@@ -558,6 +560,7 @@ function StripBar({
   isNew?: boolean
   showPieceMeta?: boolean
 }) {
+  const units = useUnits()
   const width = Math.max(piece?.dimensions.cutWidthMm ?? 2020, 1)
   const height = Math.max(piece?.dimensions.cutHeightMm ?? 50, 1)
   const pad = Math.max(height * 0.08, 0.5)
@@ -591,7 +594,7 @@ function StripBar({
     <div
       className="assembly-strip-bar"
       role="img"
-      aria-label={`Perimeter strips, approximately ${Math.round(width)} mm long, shown with a break`}
+      aria-label={`Perimeter strips, approximately ${formatLength(width, units)} long, shown with a break`}
     >
       <svg
         viewBox={`${-pad} ${-pad} ${width + 2 * pad} ${height + 2 * pad}`}
@@ -728,7 +731,7 @@ function StripBar({
           )}
         </span>
         <span className="assembly-strip-dimension">
-          ≈ {Math.round(width)} mm long
+          ≈ {formatLength(width, units)} long
         </span>
       </span>
     </div>
@@ -979,6 +982,7 @@ export function AssemblyDiagram({
   step: AssemblyStep
   pieces: PatternPiece[]
 }) {
+  const units = useUnits()
   if (!step.diagram) return null
   const byId = new Map(pieces.map((piece) => [piece.id, piece]))
   const selected = step.pieceIds
@@ -1267,7 +1271,8 @@ export function AssemblyDiagram({
           </span>
           {hasFoam && (
             <span>
-              <i className="assembly-strip-swatch foam" /> 1/8 in foam padding
+              <i className="assembly-strip-swatch foam" />{' '}
+              {formatLength(PADDING_THICKNESS_MM, units)} foam padding
             </span>
           )}
         </div>

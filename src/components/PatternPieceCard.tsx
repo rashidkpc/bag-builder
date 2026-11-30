@@ -1,4 +1,5 @@
-import { fmtMm } from '../lib/format'
+import { formatLength } from '../lib/units'
+import { useUnits } from '../store/units'
 import type { PatternGroup, PatternPiece } from '../pattern/types'
 import { PatternPieceDrawing } from './PatternPieceDrawing'
 
@@ -11,6 +12,7 @@ const GROUP_LABELS: Record<PatternGroup, string> = {
 }
 
 export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
+  const units = useUnits()
   const placementIds = new Set(piece.placements.map((placement) => placement.id))
   const uniquePlacements = Array.from(
     new Map(piece.placements.map((placement) => [placement.id, placement])).values(),
@@ -71,8 +73,9 @@ export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
         <>
           <p className="piece-dimension-note">
             Suggested cut length:{' '}
-            {fmtMm(Math.round(piece.dimensions.cutWidthMm + 50))}. Add 50 mm;
-            the extra is mostly trimmed at the hydration-port overlap.
+            {formatLength(piece.dimensions.cutWidthMm + 50, units)}. Add{' '}
+            {formatLength(50, units)}; the extra is mostly trimmed at the
+            hydration-port overlap.
           </p>
           <p className="piece-dimension-note">
             Cut two: one outer strip and one inner strip. The inner strip can be a

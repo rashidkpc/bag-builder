@@ -695,6 +695,32 @@ describe('buildPatternDocument', () => {
     )
   })
 
+  it('renders BOM and assembly text in imperial when requested', () => {
+    const result = buildPatternDocument({
+      polygon: square,
+      features: [requiredZipper, requiredHydrationPort],
+      calibration,
+      thicknessMm: 30,
+      velcroWidthMm: 50.8,
+      mirrorSplitsToFarSide: false,
+      units: 'imperial',
+    })
+    if (!result.ok) throw new Error(result.error)
+
+    expect(result.document.bom.every((item) => !/\d mm\b/.test(item.detail))).toBe(
+      true,
+    )
+    const padding = result.document.bom.find(
+      (item) => item.name === 'Foam padding',
+    )!
+    expect(padding.detail).toContain('1/8 in thick')
+    expect(
+      result.document.assembly
+        .flatMap((step) => step.instructions)
+        .join(' '),
+    ).toContain('3/8 in')
+  })
+
   it('requires a zipper and a hydration port', () => {
     const result = buildPatternDocument({
       polygon: square,

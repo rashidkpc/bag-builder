@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf'
 import { SEAM_ALLOWANCE_MM } from '../model'
 import type { Pt } from '../geometry/types'
 import type { PatternDocument } from './types'
+import { formatLength, type UnitSystem } from '../lib/units'
 import {
   PDF_PAGE_SPECS,
   PRINTER_MARGIN_MM,
@@ -86,25 +87,38 @@ function drawPageHeader(pdf: jsPDF, plan: PatternPdfPlan, tile: PatternPdfTile) 
   )
 }
 
-function drawScaleBar(pdf: jsPDF, x: number, y: number) {
+function drawScaleBar(
+  pdf: jsPDF,
+  x: number,
+  y: number,
+  units: UnitSystem,
+) {
+  const barMm = units === 'imperial' ? 50.8 : SCALE_BAR_MM
+  const step = units === 'imperial' ? 12.7 : 10
   pdf.setDrawColor(30)
   pdf.setLineWidth(0.35)
   pdf.setLineDashPattern([], 0)
-  pdf.line(x, y, x + SCALE_BAR_MM, y)
-  for (let mm = 0; mm <= SCALE_BAR_MM; mm += 10) {
-    const tick = mm % 50 === 0 ? 2.2 : 1.2
+  pdf.line(x, y, x + barMm, y)
+  for (let i = 0; i * step <= barMm + 1e-6; i++) {
+    const mm = i * step
+    const tick =
+      units === 'imperial' ? (i % 4 === 0 ? 2.2 : 1.2) : mm % 50 === 0 ? 2.2 : 1.2
     pdf.line(x + mm, y, x + mm, y - tick)
   }
   pdf.setFont('helvetica', 'normal')
   pdf.setFontSize(6)
   pdf.setTextColor(45, 43, 40)
-  pdf.text(`${SCALE_BAR_MM} mm`, x + SCALE_BAR_MM + 3, y - 0.5)
+  pdf.text(formatLength(barMm, units), x + barMm + 3, y - 0.5)
 }
 
-function drawPageFooter(pdf: jsPDF, tile: PatternPdfTile) {
+function drawPageFooter(
+  pdf: jsPDF,
+  tile: PatternPdfTile,
+  units: UnitSystem,
+) {
   const { page } = tile
   const footerY = page.pageHeightMm - PRINTER_MARGIN_MM - 2
-  drawScaleBar(pdf, page.left, footerY)
+  drawScaleBar(pdf, page.left, footerY, units)
 
   pdf.setFont('helvetica', 'normal')
   pdf.setFontSize(5.8)
@@ -277,6 +291,7 @@ function drawPattern(pdf: jsPDF, tile: PatternPdfTile) {
 export function buildPatternPdf(
   document: PatternDocument,
   pageSize: PdfPageSize,
+  units: UnitSystem = 'metric',
 ): Blob {
   const plan = planPatternPdf(document, pageSize)
   const spec = PDF_PAGE_SPECS[pageSize]
@@ -301,7 +316,7 @@ export function buildPatternPdf(
     drawPageHeader(pdf, plan, tile)
     drawPattern(pdf, tile)
     drawTileFrame(pdf, tile)
-    drawPageFooter(pdf, tile)
+    drawPageFooter(pdf, tile, units)
   })
 
   return pdf.output('blob')

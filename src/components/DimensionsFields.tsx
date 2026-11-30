@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react'
 import { useProjectStore } from '../store/project'
+import { useUnitStore } from '../store/units'
 import { measurementsMatch } from '../model'
 import { edgeLength, mmPerPxFromEdge, topMostEdgeIndex } from '../geometry/polygon'
-import { round1 } from '../lib/format'
+import {
+  formatLength,
+  inputLengthValue,
+  inputStep,
+  parseInputLength,
+  unitLabel,
+  unitName,
+} from '../lib/units'
 
 /**
  * Calibration and bag depth controls, embedded in the bag body editor so the
@@ -18,6 +26,9 @@ export function DimensionsFields() {
   const confirmedMeasurements = useProjectStore((s) => s.confirmedMeasurements)
   const confirmMeasurements = useProjectStore((s) => s.confirmMeasurements)
   const unconfirmMeasurements = useProjectStore((s) => s.unconfirmMeasurements)
+  const units = useUnitStore((s) => s.units)
+  const label = unitLabel(units)
+  const name = unitName(units)
 
   const hasPoly = polygon.length >= 3
   const topEdge = hasPoly ? topMostEdgeIndex(polygon) : 0
@@ -31,7 +42,9 @@ export function DimensionsFields() {
 
   const [lengthStr, setLengthStr] = useState<string>(() => {
     const c = useProjectStore.getState().calibration
-    return c ? String(round1(c.lengthMm)) : ''
+    return c
+      ? inputLengthValue(c.lengthMm, useUnitStore.getState().units)
+      : ''
   })
 
   // A new photo or a reset starts with no remembered reference edge.
@@ -44,24 +57,33 @@ export function DimensionsFields() {
   useEffect(() => {
     setLengthStr((prev) => {
       if (calibration) {
-        const parsed = Number.parseFloat(prev.replace(',', '.'))
-        if (Number.isFinite(parsed) && Math.abs(parsed - calibration.lengthMm) < 1e-6) {
+        const parsed = parseInputLength(prev, units)
+        if (
+          Number.isFinite(parsed) &&
+          Math.abs(parsed - calibration.lengthMm) < 1e-6
+        ) {
           return prev
         }
-        return String(round1(calibration.lengthMm))
+        return inputLengthValue(calibration.lengthMm, units)
       }
-      const parsed = Number.parseFloat(prev.replace(',', '.'))
+      const parsed = parseInputLength(prev, units)
       return Number.isFinite(parsed) && parsed > 0 ? '' : prev
     })
-  }, [calibration])
+  }, [calibration, units])
+
+  // Re-render the field when the unit switch changes.
+  useEffect(() => {
+    if (!calibration) return
+    setLengthStr(inputLengthValue(calibration.lengthMm, units))
+  }, [units, calibration])
 
   const px = hasPoly ? edgeLength(polygon, edge) : 0
-  const value = Number.parseFloat(lengthStr.replace(',', '.'))
+  const value = parseInputLength(lengthStr, units)
   const mmPerPx = hasPoly ? mmPerPxFromEdge(polygon, edge, value) : null
 
   const handleLength = (raw: string) => {
     setLengthStr(raw)
-    const parsed = Number.parseFloat(raw.replace(',', '.'))
+    const parsed = parseInputLength(raw, units)
     if (hasPoly && Number.isFinite(parsed) && parsed > 0 && px > 0) {
       setCalibration({ edge, lengthMm: parsed }, 'calibration-length')
     } else {
@@ -94,8 +116,8 @@ export function DimensionsFields() {
           <div className="dimensions-confirmed-text">
             <p className="subsection-heading">Dimensions</p>
             <p className="dimensions-summary">
-              Edge {calibration.edge + 1} · {round1(calibration.lengthMm)} mm ·{' '}
-              {round1(thicknessMm)} mm deep
+              Edge {calibration.edge + 1} · {formatLength(calibration.lengthMm, units)} ·{' '}
+              {formatLength(thicknessMm, units)} deep
             </p>
           </div>
           <button
@@ -114,7 +136,7 @@ export function DimensionsFields() {
     <div className="dimensions-fields">
       <p className="subsection-heading">Dimensions</p>
       <p className="hint">
-        Measure the clear <strong>underside of the top tube</strong> (the bag's top edge) in mm, then
+        Measure the clear <strong>underside of the top tube</strong> (the bag's top edge) in {name}, then
         confirm the matching edge below.
       </p>
       <label className="field">
@@ -129,7 +151,7 @@ export function DimensionsFields() {
         </select>
       </label>
       <label className="field">
-        <span>Measured length (mm)</span>
+        <span>Measured length ({label})</span>
         <input
           id="calibration-length"
           inputMode="decimal"
@@ -139,7 +161,12 @@ export function DimensionsFields() {
       </label>
       {mmPerPx ? (
         <p className="readout">
-          Scale: <strong>{mmPerPx.toFixed(3)} mm/px</strong>
+          Scale:{' '}
+          <strong>
+            {units === 'metric'
+              ? `${mmPerPx.toFixed(3)} mm/px`
+              : `${(mmPerPx / 25.4).toFixed(4)} in/px`}
+          </strong>
         </p>
       ) : (
         <p className="muted">Enter a length to set the scale.</p>
@@ -148,13 +175,19 @@ export function DimensionsFields() {
       <hr className="panel-sep" />
 
       <label className="field">
-        <span>Thickness (mm)</span>
+        <span>Thickness ({label})</span>
         <input
           type="number"
-          min={1}
-          step={1}
-          value={Number.isFinite(thicknessMm) ? thicknessMm : ''}
-          onChange={(e) => setThickness(Number(e.target.value))}
+          min={units === 'metric' ? 1 : 1 / 16}
+          step={inputStep(units)}
+          value={
+            Number.isFinite(thicknessMm)
+              ? inputLengthValue(thicknessMm, units)
+              : ''
+          }
+          onChange={(e) =>
+            setThickness(parseInputLength(e.target.value, units))
+          }
         />
       </label>
       <p className="muted">Finished depth of the bag, measured across the bike.</p>

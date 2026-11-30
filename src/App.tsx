@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useProjectStore } from './store/project'
+import { useUnitStore } from './store/units'
 import { measurementsMatch } from './model'
 import { clearStorage, loadImage, loadProject, saveImage, saveProject } from './lib/persist'
 import { loadImageFile } from './lib/image'
@@ -29,6 +30,8 @@ export default function App() {
   const thicknessMm = useProjectStore((s) => s.thicknessMm)
   const confirmedMeasurements = useProjectStore((s) => s.confirmedMeasurements)
   const features = useProjectStore((s) => s.features)
+  const units = useUnitStore((s) => s.units)
+  const setUnits = useUnitStore((s) => s.setUnits)
   const setImage = useProjectStore((s) => s.setImage)
   const hydrate = useProjectStore((s) => s.hydrate)
   const reset = useProjectStore((s) => s.reset)
@@ -245,6 +248,22 @@ export default function App() {
           </div>
         </div>
         <div className="header-actions">
+          <div className="unit-switch" role="group" aria-label="Measurement units">
+            <button
+              type="button"
+              className={units === 'metric' ? 'active' : ''}
+              onClick={() => setUnits('metric')}
+            >
+              mm
+            </button>
+            <button
+              type="button"
+              className={units === 'imperial' ? 'active' : ''}
+              onClick={() => setUnits('imperial')}
+            >
+              in
+            </button>
+          </div>
           {view === 'pattern' && (
             <>
               <button type="button" className="btn ghost" onClick={backToBag}>
