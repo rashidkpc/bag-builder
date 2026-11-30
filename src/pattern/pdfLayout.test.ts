@@ -20,10 +20,32 @@ const square: Pt[] = [
 
 const calibration = { edge: 0, lengthMm: 500 }
 
+const requiredZipper: BagFeature = {
+  id: 'required-zipper',
+  kind: 'zipper',
+  points: [],
+  insetMm: 25.4,
+  widthMm: 33.3,
+}
+
+const requiredHydrationPort: BagFeature = {
+  id: 'required-hydration-port',
+  kind: 'hydration-port',
+  points: [{ x: 50, y: 0 }],
+}
+
 function build(features: BagFeature[] = []) {
+  const hasZipper = features.some((feature) => feature.kind === 'zipper')
+  const hasHydrationPort = features.some(
+    (feature) => feature.kind === 'hydration-port',
+  )
   const result = buildPatternDocument({
     polygon: square,
-    features,
+    features: [
+      ...(hasZipper ? [] : [requiredZipper]),
+      ...(hasHydrationPort ? [] : [requiredHydrationPort]),
+      ...features,
+    ],
     calibration,
     thicknessMm: 30,
     velcroWidthMm: 50.8,
@@ -98,7 +120,7 @@ describe('PDF pattern layout', () => {
 
   it('uses landscape automatically when it reduces the tile count', () => {
     const plan = planPatternPdf(build(), 'a4')
-    expect(plan.totalPages).toBe(24)
+    expect(plan.totalPages).toBe(27)
 
     const main = plan.tiles.filter((tile) => tile.piece.id === 'A1')
     expect(main).toHaveLength(8)

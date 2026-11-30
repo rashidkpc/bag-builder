@@ -1,0 +1,67 @@
+import type { StoredProject } from './model'
+
+/** A complete example bag, loaded from the fresh-state "See an example" action. */
+export const EXAMPLE_PROJECT: StoredProject = {
+  version: 1,
+  polygon: [
+    { x: 729.6659482758621, y: 452.39224137931035 },
+    { x: 1564.3561422413793, y: 378.03879310344826 },
+    { x: 1611.942349137931, y: 522.5511853448276 },
+    { x: 1454.2564655172414, y: 696.9100215517242 },
+    { x: 1252.5808189655172, y: 632.6993534482758 },
+    { x: 786.6756465517242, y: 632.8933189655172 },
+  ],
+  calibration: { edge: 0, lengthMm: 575 },
+  thicknessMm: 40,
+  features: [
+    {
+      id: 'feature-mx3hzbo1-dmr5yywe',
+      kind: 'zipper',
+      points: [],
+      insetMm: 25.4,
+      widthMm: 33.3,
+      endFabricMm: 15,
+    },
+    {
+      id: 'feature-mx3hzjzy-wgb73s14',
+      kind: 'hydration-port',
+      points: [{ x: 1591.395386438353, y: 460.15304675257954 }],
+    },
+    {
+      id: 'feature-mx3hzofw-3v6m1s1g',
+      kind: 'lace-on',
+      points: [{ x: 1147.0110452586207, y: 415.2155172413793 }],
+    },
+    {
+      id: 'feature-mx3hzw05-yd4z17oe',
+      kind: 'velcro-strap',
+      points: [{ x: 1504.6491040716287, y: 641.189105956811 }],
+      widthMm: 50.8,
+    },
+    {
+      id: 'feature-mx3i02qj-uh1tfy6z',
+      kind: 'velcro-strap',
+      points: [{ x: 765.9443272520158, y: 567.254917315434 }],
+      widthMm: 50.8,
+    },
+    {
+      id: 'feature-mx3i0qwt-9rzr93w9',
+      kind: 'zipper-garage',
+      points: [
+        { x: 1423.3633053750307, y: 390.5983076143402 },
+        { x: 1574.6593038516096, y: 563.7763618610029 },
+      ],
+    },
+  ],
+  velcroWidthMm: 50.8,
+  mirrorSplitsToFarSide: false,
+  patternColors: {
+    panel: '#000000',
+    'feature-mx3i0qwt-9rzr93w9': '#666100',
+    upper: '#38571a',
+    'feature-mx3hzofw-3v6m1s1g': '#000000',
+    'feature-mx3i02qj-uh1tfy6z': '#000000',
+    'feature-mx3hzw05-yd4z17oe': '#000000',
+  },
+  confirmedMeasurements: { edge: 0, lengthMm: 575, thicknessMm: 40 },
+}

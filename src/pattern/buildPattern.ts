@@ -279,10 +279,28 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
   if (!calibration) return fail('Calibrate one measured edge before generating pieces.')
   if (!(thicknessMm > 0)) return fail('Set a bag thickness greater than 0 first.')
 
+  const hasZipper = features.some((feature) => feature.kind === 'zipper')
+  const hasHydrationPort = features.some(
+    (feature) => feature.kind === 'hydration-port' && feature.points.length >= 1,
+  )
+  const missingRequirements: string[] = []
+  if (!hasZipper) missingRequirements.push('a zipper')
+  if (!hasHydrationPort) missingRequirements.push('a hydration port')
+  if (missingRequirements.length > 0) {
+    return fail(
+      `Add ${missingRequirements.join(' and ')} before generating pattern pieces. Both are required for every bag.`,
+    )
+  }
+
   try {
     const layout = buildBagLayout(polygon, features, calibration)
     const mmPerPx = layout.mmPerPx
     if (!mmPerPx) return fail('Calibrate one measured edge before generating pieces.')
+    if (!layout.zipper) {
+      return fail(
+        'The zipper could not be placed on this outline. Move the zipper or adjust the bag shape and try again.',
+      )
+    }
 
     const polygonMm = scaleToMm(polygon, mmPerPx)
     const zipperMm = layout.zipper
@@ -565,6 +583,11 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
     const hydrationPortStationMm = hydrationPortMm
       ? perimeterStation(polygonMm, hydrationPortMm)
       : null
+    if (hydrationPortMm && hydrationPortStationMm == null) {
+      return fail(
+        'The hydration port must sit on the bag outline. Move it onto an edge and try again.',
+      )
+    }
     const hydrationOverlapMm = hydrationPortMm ? HYDRATION_PORT_OVERLAP_MM : 0
     const stripLengthMm = perimeterMm + hydrationOverlapMm
     const stripSeam: Pt[] = [

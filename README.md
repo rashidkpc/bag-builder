@@ -27,7 +27,9 @@ from the previous line. After Done, the panel switches to the hardware controls.
 use its pencil button to reopen its editor when you need to change dimensions or the
 outline.
 
-Additional **features** can be added from the hardware controls:
+Additional **features** can be added from the hardware controls. Every bag needs a
+**zipper** and a **hydration port**; velcro and lace-on tabs are the attachment
+mechanisms, and the pattern screen warns when neither is present:
 
 - **Zipper** — add it from the hardware controls; it starts 1 in below the topmost edge and
   stays parallel. Open its editor to drag the line up or down, type the inset, set the
@@ -136,8 +138,8 @@ and dashed lines are seam lines.
 ## Assembly tutorial
 
 Open **Assembly tutorial** in the top-right of the Pattern screen. The guide is built from
-the current bag, so optional steps disappear when the bag has no zipper, garage, splits
-or hardware. Each step shows the pieces and materials involved, the feature marks
+the current bag, so optional steps disappear when the bag has no garage, splits or
+hardware. Each step shows the pieces and materials involved, the feature marks
 (`V#`, `L#`, `H#`), written instructions and a piece/layer diagram. The opening
 test-fit/cut and side-join steps stay greyscale; where a distinct new piece is added,
 such as the garage, it is highlighted red. Hardware and marks keep their feature
@@ -219,9 +221,8 @@ there is no backend.
    document edit — outline, calibration, thickness, features, widths and colours — and
    rapid edits to one control are grouped into a single step, as is each drag. Pan with
    space or middle-drag, zoom with the wheel.
-3. **Add features** (optional) from the hardware controls — a zipper (starts 1 in
-   below the top edge; open its editor to drag the line, type the inset, change its
-   tape width, or set the fabric tab at each end), a zipper
+3. **Add the required zipper and hydration port** from the hardware controls, then any
+   optional features — a zipper
    garage (click two outline points), a split piece (click two points on one piece's
    edge or seam; the line cannot cross a seam), a velcro strap (click one point; width
    editable per strap), or lace-on tabs (select an edge). Escape cancels. The panel

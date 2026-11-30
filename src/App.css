@@ -558,6 +558,14 @@
   color: var(--muted);
 }
 
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
 .empty-card .muted {
   margin: 12px 0 0;
   font-size: 12px;
@@ -1404,15 +1412,15 @@
 }
 
 .assembly-chip.material {
-  background: #f3f6fa;
-  color: #475467;
-  border: 1px solid #e3e8ef;
+  background: transparent;
+  color: var(--material-color, #475467);
+  border: 1px solid var(--material-color, #e3e8ef);
 }
 
 .assembly-chip.mark {
-  background: #fdf2f8;
-  color: #9d174d;
-  border: 1px solid #fbcfe8;
+  background: transparent;
+  color: var(--mark-color, var(--accent));
+  border: 1px solid var(--mark-color, var(--accent));
   font-weight: 700;
 }
 
@@ -2403,6 +2411,17 @@
   text-align: right;
 }
 
+.pattern-warning {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--warn-border);
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
 .pattern-legend {
   gap: 10px 18px;
   padding: 11px 0;
@@ -2662,16 +2681,22 @@
   color: var(--text);
 }
 
+.assembly-chip.piece.is-new {
+  border-color: #dc2626;
+  background: transparent;
+  color: #dc2626;
+}
+
 .assembly-chip.material {
-  border-color: var(--border);
-  background: var(--bg);
-  color: var(--muted);
+  border-color: var(--material-color, var(--border));
+  background: transparent;
+  color: var(--material-color, var(--muted));
 }
 
 .assembly-chip.mark {
-  border-color: var(--accent);
+  border-color: var(--mark-color, var(--accent));
   background: transparent;
-  color: var(--accent);
+  color: var(--mark-color, var(--accent));
 }
 
 .assembly-diagram {

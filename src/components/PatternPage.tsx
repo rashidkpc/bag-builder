@@ -23,6 +23,11 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
   const hasSplits = features.some(
     (feature) => feature.kind === 'split-piece' && feature.points.length >= 2,
   )
+  const hasAttachment = features.some(
+    (feature) =>
+      (feature.kind === 'velcro-strap' || feature.kind === 'lace-on') &&
+      feature.points.length >= 1,
+  )
   const [pageSize, setPageSize] = useState<PdfPageSize>('a4')
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
@@ -127,6 +132,13 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
           </section>
         ) : (
           <>
+            {!hasAttachment && (
+              <p className="pattern-warning" role="status">
+                No attachment mechanism: add velcro straps or lace-on tabs from
+                the Features panel if the bag needs to attach to the frame.
+              </p>
+            )}
+
             <section className="pattern-legend panel">
               <span>
                 <i className="legend-line cut" /> Cut line

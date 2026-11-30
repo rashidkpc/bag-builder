@@ -19,7 +19,20 @@ describe('AssemblyPage', () => {
       calibration: { edge: 0, lengthMm: 500 },
       thicknessMm: 30,
       confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
-      features: [],
+      features: [
+        {
+          id: 'zip',
+          kind: 'zipper',
+          points: [],
+          insetMm: 25.4,
+          widthMm: 33.3,
+        },
+        {
+          id: 'hydration',
+          kind: 'hydration-port',
+          points: [{ x: 50, y: 0 }],
+        },
+      ],
     })
   })
 
@@ -60,7 +73,7 @@ describe('AssemblyPage', () => {
     expect(stripStep?.textContent).toContain('Stitch both long edges')
     expect(
       screen.getByRole('heading', {
-        name: 'Join the camera side and close the strip',
+        name: 'Join the zipper side and close the strip',
       }),
     ).toBeTruthy()
     expect(
@@ -92,7 +105,7 @@ describe('AssemblyPage', () => {
     expect(cut?.querySelectorAll('.assembly-piece-grid').length).toBe(1)
     const cutStrip = cut?.querySelector('.assembly-strip-bar')
     expect(cutStrip?.textContent).toContain('Perimeter Strips')
-    expect(cutStrip?.textContent).toContain('2020 mm long')
+    expect(cutStrip?.textContent).toContain('2030 mm long')
     expect(
       cutStrip?.querySelectorAll('.assembly-strip-break').length,
     ).toBe(2)
@@ -110,7 +123,7 @@ describe('AssemblyPage', () => {
     expect(
       stripDrawing?.querySelectorAll('.assembly-strip-break').length,
     ).toBe(2)
-    expect(stripDrawing?.textContent).toContain('2020 mm long')
+    expect(stripDrawing?.textContent).toContain('2030 mm long')
 
     const joinCamera = document.querySelector('#assembly-step-join-camera')
     expect(joinCamera?.querySelectorAll('[fill="#fee2e2"]').length).toBe(0)
@@ -132,6 +145,11 @@ describe('AssemblyPage', () => {
           points: [],
           insetMm: 25.4,
           widthMm: 33.3,
+        },
+        {
+          id: 'hydration',
+          kind: 'hydration-port',
+          points: [{ x: 50, y: 0 }],
         },
         {
           id: 'garage',
@@ -195,6 +213,40 @@ describe('AssemblyPage', () => {
     expect(screen.getAllByText(/Velcro strap/).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/Lace-on webbing tabs/).length).toBeGreaterThan(0)
 
+    const markPill = (id: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>('.assembly-chip.mark')).find(
+        (pill) => pill.textContent?.startsWith(id),
+      )
+    expect(markPill('V1')?.style.getPropertyValue('--mark-color')).toBe('#a21caf')
+    expect(markPill('L1')?.style.getPropertyValue('--mark-color')).toBe('#ea580c')
+
+    const materialPill = (stepId: string, name: string) => {
+      const step = document.querySelector(`#assembly-step-${stepId}`)
+      return Array.from(
+        step?.querySelectorAll<HTMLElement>('.assembly-chip.material') ?? [],
+      ).find((pill) => pill.textContent === name)
+    }
+    expect(
+      materialPill('zipper-ends', 'Zipper')?.style.getPropertyValue(
+        '--material-color',
+      ),
+    ).toBe('#dc2626')
+    expect(
+      materialPill('zipper', 'Zipper')?.style.getPropertyValue(
+        '--material-color',
+      ),
+    ).toBe('#dc2626')
+    expect(
+      materialPill('hardware', 'Velcro strap')?.style.getPropertyValue(
+        '--material-color',
+      ),
+    ).toBe('#a21caf')
+    expect(
+      materialPill('hardware', 'Lace-on webbing tabs')?.style.getPropertyValue(
+        '--material-color',
+      ),
+    ).toBe('#ea580c')
+
     const zipperStep = document.querySelector('#assembly-step-zipper')
     const newZipperLine = Array.from(
       zipperStep?.querySelectorAll('line') ?? [],
@@ -225,6 +277,11 @@ describe('AssemblyPage', () => {
     )
 
     const garageStep = document.querySelector('#assembly-step-garage')
+    expect(
+      garageStep?.querySelector('.assembly-chip.piece')?.classList.contains(
+        'is-new',
+      ),
+    ).toBe(true)
     const installedZipperLine = Array.from(
       garageStep?.querySelectorAll('line') ?? [],
     ).find((line) => line.querySelector('title')?.textContent === 'Zipper')
@@ -246,6 +303,13 @@ describe('AssemblyPage', () => {
   it('marks the hydration port on both side-panel diagrams', () => {
     useProjectStore.setState({
       features: [
+        {
+          id: 'zip',
+          kind: 'zipper',
+          points: [],
+          insetMm: 25.4,
+          widthMm: 33.3,
+        },
         {
           id: 'hydration',
           kind: 'hydration-port',

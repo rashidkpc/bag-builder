@@ -14,10 +14,32 @@ const square: Pt[] = [
 
 const calibration = { edge: 0, lengthMm: 500 }
 
+const requiredZipper: BagFeature = {
+  id: 'required-zipper',
+  kind: 'zipper',
+  points: [],
+  insetMm: 25.4,
+  widthMm: 33.3,
+}
+
+const requiredHydrationPort: BagFeature = {
+  id: 'required-hydration-port',
+  kind: 'hydration-port',
+  points: [{ x: 50, y: 0 }],
+}
+
 function build(features: BagFeature[] = [], mirror = false) {
+  const hasZipper = features.some((feature) => feature.kind === 'zipper')
+  const hasHydrationPort = features.some(
+    (feature) => feature.kind === 'hydration-port',
+  )
   return buildPatternDocument({
     polygon: square,
-    features,
+    features: [
+      ...(hasZipper ? [] : [requiredZipper]),
+      ...(hasHydrationPort ? [] : [requiredHydrationPort]),
+      ...features,
+    ],
     calibration,
     thicknessMm: 30,
     velcroWidthMm: 50.8,
@@ -41,16 +63,18 @@ describe('buildPatternDocument', () => {
     const list = pieces(result)
     expect(list.map((piece) => piece.name)).toEqual([
       'Main panel',
+      'Upper strip',
       'Far-side panel',
       'Perimeter strip',
+      'Zipper end fabric',
     ])
 
     const main = named(list, 'Main panel')!
     expect(main.dimensions.cutWidthMm).toBeCloseTo(520, 6)
-    expect(main.dimensions.cutHeightMm).toBeCloseTo(520, 6)
+    expect(main.dimensions.cutHeightMm).toBeCloseTo(520 - 25.4, 6)
 
     const strip = named(list, 'Perimeter strip')!
-    expect(strip.dimensions.cutWidthMm).toBeCloseTo(2020, 6)
+    expect(strip.dimensions.cutWidthMm).toBeCloseTo(2030, 6)
     expect(strip.dimensions.cutHeightMm).toBeCloseTo(50, 6)
   })
 
@@ -108,6 +132,8 @@ describe('buildPatternDocument', () => {
     expect(result.document.assembly.map((step) => step.id)).toEqual([
       'test-fit',
       'cut',
+      'zipper-ends',
+      'zipper',
       'mark',
       'strip',
       'join-camera',
@@ -197,9 +223,11 @@ describe('buildPatternDocument', () => {
       expect(notch.point.x).toBeCloseTo(10, 6)
     }
 
-    const main = named(list, 'Main panel')!
+    const cameraPieces = list.filter((piece) => piece.group === 'camera')
     const far = named(list, 'Far-side panel')!
-    expect(main.notches.some((notch) => notch.id === 'H1')).toBe(true)
+    expect(
+      cameraPieces.some((piece) => piece.notches.some((notch) => notch.id === 'H1')),
+    ).toBe(true)
     expect(far.notches.some((notch) => notch.id === 'H1')).toBe(true)
     expect(join.panels?.[0]?.hydrationPort).toBeTruthy()
     expect(joinFar.panels?.[1]?.hydrationPort).toBeTruthy()
@@ -315,7 +343,7 @@ describe('buildPatternDocument', () => {
     }
 
     const off = pieces(build([split], false))
-    expect(off.filter((piece) => piece.group === 'camera')).toHaveLength(2)
+    expect(off.filter((piece) => piece.group === 'camera').length).toBeGreaterThan(1)
     expect(off.filter((piece) => piece.group === 'far')).toHaveLength(1)
     expect(off.map((piece) => piece.name)).toContain('Split piece 1')
 
@@ -564,7 +592,8 @@ describe('buildPatternDocument', () => {
       },
     ])
     const main = named(pieces(result), 'Main panel')!
-    const cornerIds = main.notches
+    const far = named(pieces(result), 'Far-side panel')!
+    const cornerIds = far.notches
       .filter((notch) => notch.source === 'outline')
       .map((notch) => notch.id)
     const laceIds = main.notches
@@ -579,8 +608,8 @@ describe('buildPatternDocument', () => {
   })
 
   it('centres corner chevrons on the outward angle bisector', () => {
-    const main = named(pieces(build()), 'Main panel')!
-    const corners = main.notches.filter((notch) => notch.source === 'outline')
+    const far = named(pieces(build()), 'Far-side panel')!
+    const corners = far.notches.filter((notch) => notch.source === 'outline')
 
     expect(corners.length).toBe(4)
     for (const corner of corners) {
@@ -609,6 +638,21 @@ describe('buildPatternDocument', () => {
     const ids = new Set(strip.notches.map((notch) => notch.id))
     expect(ids.size).toBeGreaterThanOrEqual(6)
     expect(strip.notches.filter((notch) => notch.id === 'E1')).toHaveLength(2)
+  })
+
+  it('requires a zipper and a hydration port', () => {
+    const result = buildPatternDocument({
+      polygon: square,
+      features: [],
+      calibration,
+      thicknessMm: 30,
+      velcroWidthMm: 50.8,
+      mirrorSplitsToFarSide: false,
+    })
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error).toMatch(/zipper and a hydration port/i)
+    }
   })
 
   it('returns a useful error before calibration', () => {

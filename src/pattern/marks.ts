@@ -51,7 +51,7 @@ const MARK_SOURCE_PRIORITY: Record<PatternMarkSource, number> = {
   'strip-end': 0,
 }
 
-const MARK_PREFIX: Record<PatternMarkSource, string> = {
+export const MARK_PREFIX: Record<PatternMarkSource, string> = {
   velcro: 'V',
   lace: 'L',
   zipper: 'Z',

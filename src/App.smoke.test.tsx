@@ -4,6 +4,14 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import App from './App'
 import { useProjectStore } from './store/project'
 
+vi.mock('./lib/image', () => ({
+  loadImageFile: vi.fn(async () => ({
+    src: 'data:image/webp;base64,example',
+    width: 2048,
+    height: 1535,
+  })),
+}))
+
 describe('App', () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -14,6 +22,11 @@ describe('App', () => {
     localStorage.clear()
     window.location.hash = ''
     useProjectStore.getState().reset()
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
   })
 
   it('renders the upload empty state without sidebar panels', async () => {
@@ -22,6 +35,37 @@ describe('App', () => {
     expect(screen.queryByRole('heading', { name: 'Bag body' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Hardware' })).toBeNull()
     expect(screen.queryByText('Dimensions')).toBeNull()
+  })
+
+  it('loads the example bag from the fresh state', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        blob: async () => new Blob(['example'], { type: 'image/webp' }),
+      }),
+    )
+
+    render(<App />)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'See an example' }),
+    )
+
+    expect(
+      await screen.findByRole('button', { name: 'Get the Pattern' }),
+    ).toBeTruthy()
+    const state = useProjectStore.getState()
+    expect(state.polygon).toHaveLength(6)
+    expect(state.calibration).toEqual({ edge: 0, lengthMm: 575 })
+    expect(state.thicknessMm).toBe(40)
+    expect(state.features.some((feature) => feature.kind === 'zipper')).toBe(
+      true,
+    )
+    expect(
+      state.features.some((feature) => feature.kind === 'hydration-port'),
+    ).toBe(true)
+    expect(state.image?.width).toBe(2048)
+    expect(state.image?.height).toBe(1535)
   })
 
   it('enables Get the Pattern only after the measurements are confirmed', async () => {
@@ -131,6 +175,18 @@ describe('App', () => {
       confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
       features: [
         {
+          id: 'zip',
+          kind: 'zipper',
+          points: [],
+          insetMm: 25.4,
+          widthMm: 33.3,
+        },
+        {
+          id: 'hydration',
+          kind: 'hydration-port',
+          points: [{ x: 50, y: 0 }],
+        },
+        {
           id: 'split',
           kind: 'split-piece',
           points: [
@@ -169,7 +225,20 @@ describe('App', () => {
       calibration: { edge: 0, lengthMm: 500 },
       thicknessMm: 30,
       confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
-      features: [],
+      features: [
+        {
+          id: 'zip',
+          kind: 'zipper',
+          points: [],
+          insetMm: 25.4,
+          widthMm: 33.3,
+        },
+        {
+          id: 'hydration',
+          kind: 'hydration-port',
+          points: [{ x: 50, y: 0 }],
+        },
+      ],
     })
 
     render(<App />)

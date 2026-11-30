@@ -3,6 +3,7 @@ import { useProjectStore } from './store/project'
 import { measurementsMatch } from './model'
 import { clearStorage, loadImage, loadProject, saveImage, saveProject } from './lib/persist'
 import { loadImageFile } from './lib/image'
+import { EXAMPLE_PROJECT } from './exampleProject'
 import { TraceStage } from './components/TraceStage'
 import { FeaturesPanel } from './components/FeaturesPanel'
 import { PatternPage } from './components/PatternPage'
@@ -152,6 +153,38 @@ export default function App() {
     await clearStorage()
   }
 
+  const handleLoadExample = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const response = await fetch(
+        `${import.meta.env.BASE_URL}example/bike.webp`,
+      )
+      if (!response.ok) throw new Error('Could not load the example photo.')
+      const blob = await response.blob()
+      const file = new File([blob], 'example-bike.webp', {
+        type: blob.type || 'image/webp',
+      })
+      const img = await loadImageFile(file)
+      hydrate({
+        polygon: EXAMPLE_PROJECT.polygon,
+        calibration: EXAMPLE_PROJECT.calibration,
+        thicknessMm: EXAMPLE_PROJECT.thicknessMm,
+        features: EXAMPLE_PROJECT.features,
+        velcroWidthMm: EXAMPLE_PROJECT.velcroWidthMm,
+        mirrorSplitsToFarSide: EXAMPLE_PROJECT.mirrorSplitsToFarSide,
+        patternColors: EXAMPLE_PROJECT.patternColors,
+        confirmedMeasurements: EXAMPLE_PROJECT.confirmedMeasurements,
+        image: img,
+      })
+      backToBag()
+    } catch {
+      setError('Could not load the example bag. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (!hydrated) {
     return <div className="boot">Loading…</div>
   }
@@ -243,13 +276,23 @@ export default function App() {
                   Shoot the frame square-on, from a few metres back, with the whole front triangle in
                   view. Then trace the bag outline and enter one measured edge to set the scale.
                 </p>
-                <button
-                  type="button"
-                  className="btn primary"
-                  onClick={() => fileRef.current?.click()}
-                >
-                  Choose photo
-                </button>
+                <div className="empty-actions">
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    Choose photo
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => void handleLoadExample()}
+                    disabled={busy}
+                  >
+                    See an example
+                  </button>
+                </div>
                 <p className="muted">or drag &amp; drop an image here</p>
               </div>
             </div>

@@ -1,5 +1,7 @@
 import { usePatternDocument } from '../pattern/usePatternDocument'
 import type { AssemblyStep, PatternPiece } from '../pattern/types'
+import { markColorForId, materialColorForName } from '../pattern/markColors'
+import type { CSSProperties } from 'react'
 import { AssemblyDiagram } from './AssemblyDiagram'
 
 function StepCard({
@@ -17,6 +19,18 @@ function StepCard({
     .filter((piece): piece is PatternPiece => Boolean(piece))
   const hasChips =
     stepPieces.length > 0 || step.bomItems.length > 0 || step.hardwareIds.length > 0
+
+  const markStyle = (id: string): CSSProperties | undefined => {
+    const color = markColorForId(id)
+    return color ? ({ '--mark-color': color } as CSSProperties) : undefined
+  }
+
+  const materialStyle = (name: string): CSSProperties | undefined => {
+    const color = materialColorForName(name)
+    return color ? ({ '--material-color': color } as CSSProperties) : undefined
+  }
+
+  const newPieceIds = new Set(step.newPieceIds ?? [])
 
   return (
     <article
@@ -51,7 +65,12 @@ function StepCard({
                 <div className="assembly-part-group">
                   <span className="assembly-part-label">Pieces</span>
                   {stepPieces.map((piece) => (
-                    <span key={piece.id} className="assembly-chip piece">
+                    <span
+                      key={piece.id}
+                      className={`assembly-chip piece${
+                        newPieceIds.has(piece.id) ? ' is-new' : ''
+                      }`}
+                    >
                       <strong>{piece.id}</strong> {piece.name}
                       {piece.quantity > 1 ? ` ×${piece.quantity}` : ''}
                     </span>
@@ -62,7 +81,11 @@ function StepCard({
                 <div className="assembly-part-group">
                   <span className="assembly-part-label">Materials</span>
                   {step.bomItems.map((item) => (
-                    <span key={item} className="assembly-chip material">
+                    <span
+                      key={item}
+                      className="assembly-chip material"
+                      style={materialStyle(item)}
+                    >
                       {item}
                     </span>
                   ))}
@@ -72,7 +95,11 @@ function StepCard({
                 <div className="assembly-part-group">
                   <span className="assembly-part-label">Marks</span>
                   {step.hardwareIds.map((id) => (
-                    <span key={id} className="assembly-chip mark">
+                    <span
+                      key={id}
+                      className="assembly-chip mark"
+                      style={markStyle(id)}
+                    >
                       {id}
                       {step.id === 'hardware' ? ' ×2' : ''}
                     </span>

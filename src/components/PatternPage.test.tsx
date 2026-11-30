@@ -27,6 +27,11 @@ describe('PatternPage', () => {
           widthMm: 33.3,
         },
         {
+          id: 'hydration',
+          kind: 'hydration-port',
+          points: [{ x: 50, y: 0 }],
+        },
+        {
           id: 'split',
           kind: 'split-piece',
           points: [
@@ -65,7 +70,7 @@ describe('PatternPage', () => {
     expect(screen.getByText('Split piece 1')).toBeTruthy()
     expect(screen.getByText('Far-side panel')).toBeTruthy()
     expect(screen.getByText('Perimeter strip')).toBeTruthy()
-    expect(screen.getByText(/Suggested cut length: 2070 mm/)).toBeTruthy()
+    expect(screen.getByText(/Suggested cut length: 2080 mm/)).toBeTruthy()
     expect(screen.getByText(/different fabric; it acts as a lining/i)).toBeTruthy()
     expect(
       screen.getByRole('heading', { name: 'Zipper end fabric' }),
@@ -116,5 +121,26 @@ describe('PatternPage', () => {
     expect(pageSize.value).toBe('letter')
 
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeTruthy()
+  })
+
+  it('warns when the bag has no attachment mechanism', () => {
+    const features = useProjectStore
+      .getState()
+      .features.filter(
+        (feature) =>
+          feature.kind !== 'velcro-strap' && feature.kind !== 'lace-on',
+      )
+    useProjectStore.setState({ features })
+
+    render(<PatternPage onBack={() => {}} />)
+    expect(screen.getByText(/No attachment mechanism/i)).toBeTruthy()
+    expect(screen.getByText(/velcro straps or lace-on tabs/i)).toBeTruthy()
+  })
+
+  it('requires a zipper and a hydration port', () => {
+    useProjectStore.setState({ features: [] })
+
+    render(<PatternPage onBack={() => {}} />)
+    expect(screen.getByText(/Add a zipper and a hydration port/i)).toBeTruthy()
   })
 })
