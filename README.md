@@ -188,6 +188,18 @@ The dev server listens on all interfaces (`0.0.0.0`) and, on startup, prints eve
 non-internal IPv4 address it can be reached on (e.g. `http://192.168.88.27:5173/`),
 so it is reachable from your phone or another machine on the same network.
 
+## Deploying
+
+The app is a static Vite build. A push to `main` runs the GitHub Actions workflow in
+`.github/workflows/deploy.yml`, builds with the `/bag-builder/` base path and publishes
+`dist` to GitHub Pages:
+
+https://rashidkpc.github.io/bag-builder/
+
+Run `npm run build:pages` locally to reproduce the Pages build. Project data and the
+photo stay in the browser (localStorage/IndexedDB), and PDF export happens client-side;
+there is no backend.
+
 ## Workflow
 
 1. **Upload** a photo shot square-on to the frame, from a few metres back, with the
