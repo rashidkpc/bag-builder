@@ -1,0 +1,298 @@
+import type { Pt } from '../geometry/types'
+import {
+  distance,
+  edgeLengths,
+  pointInPolygon,
+} from '../geometry/polygon'
+import { nearestOnBoundary } from '../geometry/hit'
+import type {
+  PatternMarkSource,
+  PatternNotch,
+} from './types'
+
+export interface PatternMark {
+  id: string
+  point: Pt
+  kind: 'perimeter' | 'seam'
+  stationMm?: number
+  source: PatternMarkSource
+  sources: PatternMarkSource[]
+  label: string
+  detail?: string
+}
+
+export interface MarkSeed {
+  point: Pt
+  source: PatternMarkSource
+  detail?: string
+}
+
+const DEFAULT_TOLERANCE_MM = 1.5
+
+export const MARK_SOURCE_LABELS: Record<PatternMarkSource, string> = {
+  outline: 'Corner notch',
+  zipper: 'Zipper end',
+  garage: 'Garage endpoint',
+  split: 'Split endpoint',
+  velcro: 'Velcro strap',
+  lace: 'Lace-on tabs',
+  'hydration-port': 'Hydration port',
+  'strip-end': 'Strip end',
+}
+
+const MARK_SOURCE_PRIORITY: Record<PatternMarkSource, number> = {
+  'hydration-port': 7,
+  velcro: 6,
+  lace: 5,
+  zipper: 4,
+  garage: 3,
+  split: 2,
+  outline: 1,
+  'strip-end': 0,
+}
+
+const MARK_PREFIX: Record<PatternMarkSource, string> = {
+  velcro: 'V',
+  lace: 'L',
+  zipper: 'Z',
+  garage: 'G',
+  split: 'S',
+  'hydration-port': 'H',
+  outline: 'C',
+  'strip-end': 'E',
+}
+
+function addSource(mark: PatternMark, source: PatternMarkSource): void {
+  if (mark.sources.includes(source)) return
+  mark.sources.push(source)
+  if (MARK_SOURCE_PRIORITY[source] > MARK_SOURCE_PRIORITY[mark.source]) {
+    mark.source = source
+    mark.label = MARK_SOURCE_LABELS[source]
+  }
+}
+
+function cumulativeStations(poly: Pt[]): number[] {
+  const lengths = edgeLengths(poly)
+  const out: number[] = []
+  let total = 0
+  for (const length of lengths) {
+    out.push(total)
+    total += length
+  }
+  return out
+}
+
+/** Distance along the polygon perimeter to the nearest boundary point. */
+export function perimeterStation(
+  poly: Pt[],
+  point: Pt,
+  toleranceMm = DEFAULT_TOLERANCE_MM,
+): number | null {
+  if (poly.length < 2) return null
+  const hit = nearestOnBoundary(poly, point)
+  if (!hit || hit.dist > toleranceMm) return null
+  const starts = cumulativeStations(poly)
+  const edgeStart = poly[hit.edge]
+  return (starts[hit.edge] ?? 0) + distance(edgeStart, hit.point)
+}
+
+/**
+ * Unit direction pointing away from the piece interior at the nearest boundary
+ * point. This is the direction a notch is cut into the seam allowance.
+ */
+export function outwardNormalAt(poly: Pt[], point: Pt): Pt {
+  const hit = nearestOnBoundary(poly, point)
+  if (!hit) return { x: 0, y: -1 }
+  const a = poly[hit.edge]
+  const b = poly[(hit.edge + 1) % poly.length]
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const len = Math.hypot(dx, dy) || 1
+  let normal = { x: -dy / len, y: dx / len }
+  const probe = {
+    x: hit.point.x + normal.x * 0.01,
+    y: hit.point.y + normal.y * 0.01,
+  }
+  if (pointInPolygon(probe, poly)) {
+    normal = { x: -normal.x, y: -normal.y }
+  }
+  return normal
+}
+
+/**
+ * Turn raw feature/vertex points into matching perimeter and seam marks.
+ * Feature marks use V/L/Z/G/S prefixes, corner notches use C, and the strip's
+ * loop seam uses E.
+ */
+export function buildPatternMarks(
+  polygon: Pt[],
+  seeds: MarkSeed[],
+  toleranceMm = DEFAULT_TOLERANCE_MM,
+): PatternMark[] {
+  const perimeter: PatternMark[] = []
+  const seam: PatternMark[] = []
+
+  const makeMark = (
+    point: Pt,
+    kind: 'perimeter' | 'seam',
+    seed: MarkSeed,
+    stationMm?: number,
+  ): PatternMark => ({
+    id: '',
+    point: { ...point },
+    kind,
+    stationMm,
+    source: seed.source,
+    sources: [seed.source],
+    label: MARK_SOURCE_LABELS[seed.source],
+    detail: seed.detail,
+  })
+
+  for (const seed of seeds) {
+    const station = perimeterStation(polygon, seed.point, toleranceMm)
+    if (station != null) {
+      const existing = perimeter.find(
+        (mark) =>
+          mark.stationMm != null && Math.abs(mark.stationMm - station) <= 0.5,
+      )
+      if (existing) {
+        addSource(existing, seed.source)
+        if (seed.detail && !existing.detail) existing.detail = seed.detail
+        continue
+      }
+      perimeter.push(makeMark(seed.point, 'perimeter', seed, station))
+      continue
+    }
+
+    const existing = seam.find((mark) => distance(mark.point, seed.point) <= 0.5)
+    if (existing) {
+      addSource(existing, seed.source)
+      if (seed.detail && !existing.detail) existing.detail = seed.detail
+      continue
+    }
+    seam.push(makeMark(seed.point, 'seam', seed))
+  }
+
+  perimeter.sort((a, b) => (a.stationMm ?? 0) - (b.stationMm ?? 0))
+  seam.sort((a, b) => a.point.x - b.point.x || a.point.y - b.point.y)
+
+  const counters = new Map<string, number>()
+  for (const mark of [...perimeter, ...seam]) {
+    const prefix = MARK_PREFIX[mark.source]
+    const next = (counters.get(prefix) ?? 0) + 1
+    counters.set(prefix, next)
+    mark.id = `${prefix}${next}`
+  }
+
+  return [...perimeter, ...seam]
+}
+
+/** Marks whose points lie on the supplied piece boundary. */
+export function notchesForPiece(
+  piece: Pt[],
+  marks: PatternMark[],
+  toleranceMm = DEFAULT_TOLERANCE_MM,
+): PatternNotch[] {
+  const notches: PatternNotch[] = []
+  for (const mark of marks) {
+    const hit = nearestOnBoundary(piece, mark.point)
+    if (!hit || hit.dist > toleranceMm) continue
+    notches.push({
+      id: mark.id,
+      point: hit.point,
+      direction: outwardNormalAt(piece, hit.point),
+      kind: mark.kind,
+      source: mark.source,
+      label: mark.label,
+      detail: mark.detail,
+      stationMm: mark.stationMm,
+    })
+  }
+  return notches
+}
+
+/**
+ * Notches along the two long edges of the perimeter strip. `startStationMm` is
+ * the bag-perimeter station where the strip's ends meet; `perimeterMm` is the
+ * closed loop length, which is shorter than the strip when a hydration port
+ * adds an overlap.
+ */
+export function stripNotches(
+  marks: PatternMark[],
+  seamInsetMm: number,
+  stripLengthMm: number,
+  stripWidthMm: number,
+  startStationMm = 0,
+  perimeterMm = stripLengthMm,
+): PatternNotch[] {
+  const out: PatternNotch[] = []
+  const wrap = (station: number): number => {
+    if (!(perimeterMm > 0)) return station
+    let rel = station
+    while (rel < 0) rel += perimeterMm
+    while (rel > perimeterMm) rel -= perimeterMm
+    return rel
+  }
+  const perimeterMarks = marks
+    .filter((mark) => mark.stationMm != null)
+    .sort((a, b) => (a.stationMm ?? 0) - (b.stationMm ?? 0))
+
+  for (const mark of perimeterMarks) {
+    const x = seamInsetMm + wrap((mark.stationMm ?? 0) - startStationMm)
+    if (x < seamInsetMm - 0.5 || x > seamInsetMm + stripLengthMm + 0.5) continue
+
+    out.push({
+      id: mark.id,
+      point: { x, y: seamInsetMm },
+      direction: { x: 0, y: -1 },
+      kind: 'perimeter',
+      source: mark.source,
+      label: mark.label,
+      detail: mark.detail,
+      stationMm: mark.stationMm,
+    })
+    out.push({
+      id: mark.id,
+      point: { x, y: seamInsetMm + stripWidthMm },
+      direction: { x: 0, y: 1 },
+      kind: 'perimeter',
+      source: mark.source,
+      label: mark.label,
+      detail: mark.detail,
+      stationMm: mark.stationMm,
+    })
+  }
+
+  // The strip ends join to form a loop. A mark at the join already covers the
+  // start; the overlap end still gets its own end notch.
+  const hasStart = perimeterMarks.some(
+    (mark) => Math.abs(wrap((mark.stationMm ?? 0) - startStationMm)) <= 0.5,
+  )
+  const hasEnd = perimeterMarks.some(
+    (mark) =>
+      Math.abs(wrap((mark.stationMm ?? 0) - startStationMm) - stripLengthMm) <= 0.5,
+  )
+  for (const x of [
+    ...(hasStart ? [] : [seamInsetMm]),
+    ...(hasEnd ? [] : [seamInsetMm + stripLengthMm]),
+  ]) {
+    out.push({
+      id: 'E1',
+      point: { x, y: seamInsetMm },
+      direction: { x: 0, y: -1 },
+      kind: 'perimeter',
+      source: 'strip-end',
+      label: MARK_SOURCE_LABELS['strip-end'],
+    })
+    out.push({
+      id: 'E1',
+      point: { x, y: seamInsetMm + stripWidthMm },
+      direction: { x: 0, y: 1 },
+      kind: 'perimeter',
+      source: 'strip-end',
+      label: MARK_SOURCE_LABELS['strip-end'],
+    })
+  }
+
+  return out
+}

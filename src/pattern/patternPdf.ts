@@ -1,0 +1,303 @@
+import { jsPDF } from 'jspdf'
+import { SEAM_ALLOWANCE_MM } from '../model'
+import type { Pt } from '../geometry/types'
+import type { PatternDocument } from './types'
+import {
+  PDF_PAGE_SPECS,
+  PRINTER_MARGIN_MM,
+  SCALE_BAR_MM,
+  TILE_OVERLAP_MM,
+  planPatternPdf,
+  type PatternPdfPlan,
+  type PatternPdfTile,
+  type PdfPageSize,
+} from './pdfLayout'
+
+function pagePoint(tile: PatternPdfTile, point: Pt): Pt {
+  return {
+    x: tile.originX + point.x,
+    y: tile.originY + point.y,
+  }
+}
+
+function strokePolygon(
+  pdf: jsPDF,
+  points: Pt[],
+  tile: PatternPdfTile,
+  close: boolean,
+) {
+  if (points.length < 2) return
+  const first = pagePoint(tile, points[0])
+  pdf.moveTo(first.x, first.y)
+  for (let i = 1; i < points.length; i++) {
+    const next = pagePoint(tile, points[i])
+    pdf.lineTo(next.x, next.y)
+  }
+  if (close) pdf.close()
+  pdf.stroke()
+}
+
+function drawPageHeader(pdf: jsPDF, plan: PatternPdfPlan, tile: PatternPdfTile) {
+  const { page } = tile
+  const { spec } = plan
+  pdf.setTextColor(28, 26, 24)
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(8.5)
+  pdf.text('FRAME BAG GENERATOR', page.left, 14)
+
+  pdf.setFont('helvetica', 'normal')
+  pdf.setFontSize(7)
+  pdf.text(
+    `${spec.label} ${page.orientation.toUpperCase()} | 100% | ACTUAL SIZE`,
+    page.right,
+    14,
+    { align: 'right' },
+  )
+
+  const pieceLine = `${tile.piece.id} | ${tile.piece.name}${
+    tile.piece.quantity > 1 ? ` | CUT ${tile.piece.quantity}` : ''
+  }${tile.piece.mirrored ? ' | MIRRORED' : ''}`
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(8)
+  pdf.text(pieceLine, page.left, 20)
+
+  if (tile.piece.group === 'strip') {
+    pdf.setFont('helvetica', 'normal')
+    pdf.setFontSize(5.6)
+    pdf.setTextColor(80)
+    pdf.text(
+      'INNER STRIP MAY BE A DIFFERENT FABRIC | IT ACTS AS A LINING',
+      page.left,
+      24.6,
+    )
+  }
+
+  const tileSuffix =
+    tile.cols * tile.rows > 1
+      ? ` | TILE ${tile.col + 1}/${tile.cols} x ${tile.row + 1}/${tile.rows}`
+      : ''
+  pdf.setFont('helvetica', 'normal')
+  pdf.setFontSize(6.5)
+  pdf.text(
+    `PAGE ${tile.pageNumber} OF ${plan.totalPages}${tileSuffix}`,
+    page.right,
+    20,
+    { align: 'right' },
+  )
+}
+
+function drawScaleBar(pdf: jsPDF, x: number, y: number) {
+  pdf.setDrawColor(30)
+  pdf.setLineWidth(0.35)
+  pdf.setLineDashPattern([], 0)
+  pdf.line(x, y, x + SCALE_BAR_MM, y)
+  for (let mm = 0; mm <= SCALE_BAR_MM; mm += 10) {
+    const tick = mm % 50 === 0 ? 2.2 : 1.2
+    pdf.line(x + mm, y, x + mm, y - tick)
+  }
+  pdf.setFont('helvetica', 'normal')
+  pdf.setFontSize(6)
+  pdf.setTextColor(45, 43, 40)
+  pdf.text(`${SCALE_BAR_MM} mm`, x + SCALE_BAR_MM + 3, y - 0.5)
+}
+
+function drawPageFooter(pdf: jsPDF, tile: PatternPdfTile) {
+  const { page } = tile
+  const footerY = page.pageHeightMm - PRINTER_MARGIN_MM - 2
+  drawScaleBar(pdf, page.left, footerY)
+
+  pdf.setFont('helvetica', 'normal')
+  pdf.setFontSize(5.8)
+  pdf.setTextColor(55, 52, 48)
+  pdf.text('PRINT AT 100% | OVERLAP 10 MM', page.right, footerY - 0.2, {
+    align: 'right',
+  })
+  pdf.text('SOLID = CUT | DASHED = SEAM', page.right, footerY + 1.5, {
+    align: 'right',
+  })
+}
+
+function drawTileFrame(pdf: jsPDF, tile: PatternPdfTile) {
+  const { page: area } = tile
+  if (tile.cols * tile.rows === 1) return
+
+  pdf.setDrawColor(165)
+  pdf.setLineWidth(0.15)
+  pdf.setLineDashPattern([1, 1.4], 0)
+  pdf.rect(area.left, area.top, area.width, area.height)
+  pdf.stroke()
+
+  const tick = 4
+  pdf.setDrawColor(125)
+  pdf.setLineWidth(0.2)
+  pdf.setLineDashPattern([], 0)
+  pdf.line(area.left, area.top, area.left + tick, area.top)
+  pdf.line(area.left, area.top, area.left, area.top + tick)
+  pdf.line(area.right, area.top, area.right - tick, area.top)
+  pdf.line(area.right, area.top, area.right, area.top + tick)
+  pdf.line(area.left, area.bottom, area.left + tick, area.bottom)
+  pdf.line(area.left, area.bottom, area.left, area.bottom - tick)
+  pdf.line(area.right, area.bottom, area.right - tick, area.bottom)
+  pdf.line(area.right, area.bottom, area.right, area.bottom - tick)
+
+  pdf.setDrawColor(125)
+  pdf.setLineDashPattern([2, 1.6], 0)
+  pdf.setFont('helvetica', 'normal')
+  pdf.setFontSize(4.6)
+  pdf.setTextColor(125)
+
+  if (tile.hasLeft) {
+    const x = area.left + TILE_OVERLAP_MM
+    pdf.line(x, area.top, x, area.bottom)
+    pdf.text('OVERLAP', x + 1, area.top + 4)
+  }
+  if (tile.hasRight) {
+    const x = area.right - TILE_OVERLAP_MM
+    pdf.line(x, area.top, x, area.bottom)
+    pdf.text('OVERLAP', x - 1, area.top + 4, { align: 'right' })
+  }
+  if (tile.hasAbove) {
+    const y = area.top + TILE_OVERLAP_MM
+    pdf.line(area.left, y, area.right, y)
+    pdf.text('OVERLAP', area.left + 2, y - 1)
+  }
+  if (tile.hasBelow) {
+    const y = area.bottom - TILE_OVERLAP_MM
+    pdf.line(area.left, y, area.right, y)
+    pdf.text('OVERLAP', area.left + 2, y + 3)
+  }
+  pdf.setLineDashPattern([], 0)
+}
+
+function drawPattern(pdf: jsPDF, tile: PatternPdfTile) {
+  const { page: area } = tile
+  const { piece } = tile
+
+  pdf.saveGraphicsState()
+  pdf.rect(area.left, area.top, area.width, area.height)
+  pdf.clip()
+  pdf.discardPath()
+
+  // Special seams
+  pdf.setDrawColor(90)
+  pdf.setLineWidth(0.18)
+  pdf.setLineDashPattern([1.2, 1.2], 0)
+  for (const seam of piece.specialSeams) {
+    const a = pagePoint(tile, seam.a)
+    const b = pagePoint(tile, seam.b)
+    pdf.line(a.x, a.y, b.x, b.y)
+  }
+
+  // Hardware placement marks
+  for (const placement of piece.placements) {
+    const point = pagePoint(tile, placement.point)
+    const outer = pagePoint(tile, {
+      x: placement.point.x + placement.normal.x * SEAM_ALLOWANCE_MM,
+      y: placement.point.y + placement.normal.y * SEAM_ALLOWANCE_MM,
+    })
+    pdf.setDrawColor(95)
+    pdf.setLineWidth(0.2)
+    pdf.setLineDashPattern([1, 1.2], 0)
+    pdf.line(outer.x, outer.y, point.x, point.y)
+    pdf.setLineDashPattern([], 0)
+    pdf.circle(point.x, point.y, 1, 'S')
+
+    pdf.setFontSize(5)
+    pdf.setTextColor(95)
+    pdf.text(
+      placement.id,
+      outer.x + placement.normal.x * 3,
+      outer.y + placement.normal.y * 3,
+      { align: 'center' },
+    )
+  }
+
+  // Seam line
+  pdf.setDrawColor(65)
+  pdf.setLineWidth(0.18)
+  pdf.setLineDashPattern([1.2, 1.2], 0)
+  strokePolygon(pdf, piece.seam, tile, true)
+
+  // Cut line
+  pdf.setDrawColor(25)
+  pdf.setLineWidth(0.35)
+  pdf.setLineDashPattern([], 0)
+  strokePolygon(pdf, piece.cut, tile, true)
+
+  // Corner notches (V cuts) and feature notches, with their IDs
+  pdf.setDrawColor(25)
+  pdf.setLineWidth(0.22)
+  pdf.setFontSize(5)
+  pdf.setTextColor(50)
+  for (const notch of piece.notches) {
+    const point = pagePoint(tile, notch.point)
+    const end = {
+      x: point.x + notch.direction.x * 5,
+      y: point.y + notch.direction.y * 5,
+    }
+    if (notch.source === 'outline') {
+      const spread = 2
+      const perpendicular = {
+        x: -notch.direction.y,
+        y: notch.direction.x,
+      }
+      pdf.line(
+        point.x + perpendicular.x * spread,
+        point.y + perpendicular.y * spread,
+        end.x,
+        end.y,
+      )
+      pdf.line(
+        point.x - perpendicular.x * spread,
+        point.y - perpendicular.y * spread,
+        end.x,
+        end.y,
+      )
+    } else {
+      pdf.line(point.x, point.y, end.x, end.y)
+    }
+    pdf.text(
+      notch.id,
+      point.x + notch.direction.x * 7,
+      point.y + notch.direction.y * 7 + 1.2,
+      { align: 'center' },
+    )
+  }
+
+  pdf.restoreGraphicsState()
+  pdf.setLineDashPattern([], 0)
+}
+
+/** Build a print-ready, tiled PDF for the current pattern document. */
+export function buildPatternPdf(
+  document: PatternDocument,
+  pageSize: PdfPageSize,
+): Blob {
+  const plan = planPatternPdf(document, pageSize)
+  const spec = PDF_PAGE_SPECS[pageSize]
+  const firstTile = plan.tiles[0]
+  const pdf = new jsPDF({
+    orientation: firstTile?.page.orientation ?? 'portrait',
+    unit: 'mm',
+    format: [spec.widthMm, spec.heightMm],
+    compress: true,
+  })
+
+  pdf.setProperties({
+    title: 'Frame Bag Generator Pattern',
+    subject: `${spec.label} pattern at 100% actual size`,
+    creator: 'Frame Bag Generator',
+  })
+
+  plan.tiles.forEach((tile, index) => {
+    if (index > 0) {
+      pdf.addPage([spec.widthMm, spec.heightMm], tile.page.orientation)
+    }
+    drawPageHeader(pdf, plan, tile)
+    drawPattern(pdf, tile)
+    drawTileFrame(pdf, tile)
+    drawPageFooter(pdf, tile)
+  })
+
+  return pdf.output('blob')
+}

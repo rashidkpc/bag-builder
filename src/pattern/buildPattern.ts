@@ -1,0 +1,1212 @@
+import {
+  HYDRATION_PORT_OVERLAP_MM,
+  PADDING_NARROWER_MM,
+  PADDING_THICKNESS_MM,
+  SEAM_ALLOWANCE_MM,
+  VELCRO_STRAP_HEIGHT_MM,
+} from '../model'
+import type { BagFeature, Calibration } from '../model'
+import type { Pt } from '../geometry/types'
+import { buildBagLayout } from '../geometry/bag'
+import { buildPieces } from '../geometry/pieces'
+import { nearestOnBoundary } from '../geometry/hit'
+import { distance, perimeter, scaleToMm } from '../geometry/polygon'
+import {
+  ZIPPER_END_FABRIC_MM,
+  ZIPPER_WIDTH_MM,
+  zipperEnds,
+  zipperVisibleWidthMm,
+} from '../geometry/zipper'
+import { zipperGaragePanel } from '../geometry/garage'
+import {
+  velcroCorners,
+  velcroMarker,
+  type VelcroMarker,
+} from '../geometry/velcro'
+import {
+  LACE_MARGIN_MM,
+  LACE_TAB_LENGTH_MM,
+  LACE_TAB_LOOP_MM,
+  LACE_TAB_WIDTH_MM,
+  LACE_TARGET_SPACING_MM,
+  laceCordPath,
+  laceOnLayout,
+  type LaceOnLayout,
+} from '../geometry/lace'
+import { PANEL_KEY, UPPER_KEY } from '../patternColors'
+import { offsetPolygonMm } from './offset'
+import { boundsOf, pieceDimensions } from './dimensions'
+import {
+  buildPatternMarks,
+  notchesForPiece,
+  perimeterStation,
+  stripNotches,
+  type MarkSeed,
+  type PatternMark,
+} from './marks'
+import type {
+  AssemblyStep,
+  PatternBomItem,
+  PatternBuildResult,
+  PatternDocument,
+  PatternGroup,
+  PatternNotch,
+  PatternPiece,
+  PatternPlacementGuide,
+  PatternSpecialSeam,
+} from './types'
+
+const FAR_PANEL_KEY = 'far-panel'
+const SA = SEAM_ALLOWANCE_MM
+/** Extra binding length for the ends where the two inner seams meet. */
+const EDGE_BINDING_OVERLAP_MM = 100
+/** Turning gap used when the bag has no zipper opening. */
+const TURNING_GAP_MM = 100
+
+interface VelcroGuideData {
+  point: Pt
+  widthMm: number
+  marker: VelcroMarker
+  detail: string
+  markId?: string
+  stationMm?: number
+}
+
+interface LaceGuideData {
+  point: Pt
+  layout: LaceOnLayout
+  detail: string
+  cordLengthMm: number
+  markId?: string
+  stationMm?: number
+}
+
+export interface BuildPatternInput {
+  polygon: Pt[]
+  features: BagFeature[]
+  calibration: Calibration | null
+  thicknessMm: number
+  velcroWidthMm: number
+  mirrorSplitsToFarSide: boolean
+}
+
+function roundMm(value: number): number {
+  return Math.round(value)
+}
+
+function fail(error: string): PatternBuildResult {
+  return { ok: false, error }
+}
+
+function isOutlinePoint(polygon: Pt[], point: Pt, tolerance = 1.5): boolean {
+  const hit = nearestOnBoundary(polygon, point)
+  return hit != null && hit.dist <= tolerance
+}
+
+/**
+ * Portions of a straight segment that lie along the boundary of a polygon.
+ * Used to label the zipper seam on the leaf pieces that touch it.
+ */
+function lineOverlapSegments(
+  poly: Pt[],
+  a: Pt,
+  b: Pt,
+  toleranceMm = 0.15,
+): { a: Pt; b: Pt }[] {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const length = Math.hypot(dx, dy)
+  if (!(length > 0)) return []
+  const dir = { x: dx / length, y: dy / length }
+  const intervals: { lo: number; hi: number }[] = []
+
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]
+    const q = poly[(i + 1) % poly.length]
+    const perp = (pt: Pt) =>
+      Math.abs((pt.x - a.x) * dir.y - (pt.y - a.y) * dir.x)
+    if (perp(p) > toleranceMm || perp(q) > toleranceMm) continue
+
+    const tp = (p.x - a.x) * dir.x + (p.y - a.y) * dir.y
+    const tq = (q.x - a.x) * dir.x + (q.y - a.y) * dir.y
+    let lo = Math.max(0, Math.min(tp, tq))
+    const hi = Math.min(length, Math.max(tp, tq))
+    if (hi - lo <= 0.5) continue
+
+    intervals.push({ lo, hi })
+  }
+
+  intervals.sort((a, b) => a.lo - b.lo)
+  const merged: { lo: number; hi: number }[] = []
+  for (const interval of intervals) {
+    const last = merged[merged.length - 1]
+    if (last && interval.lo <= last.hi + toleranceMm) {
+      last.hi = Math.max(last.hi, interval.hi)
+    } else {
+      merged.push({ ...interval })
+    }
+  }
+
+  return merged.map((interval) => ({
+    a: { x: a.x + dir.x * interval.lo, y: a.y + dir.y * interval.lo },
+    b: { x: a.x + dir.x * interval.hi, y: a.y + dir.y * interval.hi },
+  }))
+}
+
+function cutFor(seam: Pt[], name: string): Pt[] {
+  const cut = offsetPolygonMm(seam, SA)
+  if (!cut) {
+    throw new Error(`Could not add the ${SA} mm seam allowance to ${name}.`)
+  }
+  return cut
+}
+
+function markAtPoint(
+  point: Pt,
+  polygon: Pt[],
+  marks: PatternMark[],
+): PatternMark | null {
+  const station = perimeterStation(polygon, point)
+  if (station == null) return null
+  return (
+    marks.find(
+      (mark) =>
+        mark.kind === 'perimeter' &&
+        mark.stationMm != null &&
+        Math.abs(mark.stationMm - station) <= 0.5,
+    ) ?? null
+  )
+}
+
+function placementsForPiece(
+  piece: Pt[],
+  guides: PatternPlacementGuide[],
+  toleranceMm = 1.5,
+): PatternPlacementGuide[] {
+  return guides.filter((guide) => {
+    const hit = nearestOnBoundary(piece, guide.point)
+    return hit != null && hit.dist <= toleranceMm
+  })
+}
+
+function mirrorPoint(point: Pt, axisX: number): Pt {
+  return { x: 2 * axisX - point.x, y: point.y }
+}
+
+function mirrorPolygon(poly: Pt[], axisX: number): Pt[] {
+  return poly.map((point) => mirrorPoint(point, axisX))
+}
+
+function mirrorPiece(piece: PatternPiece, axisX: number): PatternPiece {
+  const seam = mirrorPolygon(piece.seam, axisX)
+  const cut = mirrorPolygon(piece.cut, axisX)
+  return {
+    ...piece,
+    seam,
+    cut,
+    notches: piece.notches.map((notch) => ({
+      ...notch,
+      point: mirrorPoint(notch.point, axisX),
+      direction: { x: -notch.direction.x, y: notch.direction.y },
+    })),
+    placements: piece.placements.map((placement) => ({
+      ...placement,
+      point: mirrorPoint(placement.point, axisX),
+      normal: { x: -placement.normal.x, y: placement.normal.y },
+      footprints: placement.footprints.map((footprint) =>
+        mirrorPolygon(footprint, axisX),
+      ),
+    })),
+    specialSeams: piece.specialSeams.map((seamMark) => ({
+      ...seamMark,
+      a: mirrorPoint(seamMark.a, axisX),
+      b: mirrorPoint(seamMark.b, axisX),
+    })),
+    mirrored: true,
+    notes: [...piece.notes, 'Mirror-reversed horizontally for the far side.'],
+    dimensions: pieceDimensions(cut),
+  }
+}
+
+function makePiece(args: {
+  id: string
+  name: string
+  group: PatternGroup
+  seam: Pt[]
+  notches: PatternNotch[]
+  placements?: PatternPlacementGuide[]
+  specialSeams?: PatternSpecialSeam[]
+  notes?: string[]
+  cut?: Pt[]
+  quantity?: number
+}): PatternPiece {
+  const cut = args.cut ?? cutFor(args.seam, args.name)
+  return {
+    id: args.id,
+    name: args.name,
+    group: args.group,
+    quantity: args.quantity ?? 1,
+    material: 'Fabric',
+    seam: args.seam,
+    cut,
+    notches: args.notches,
+    placements: args.placements ?? [],
+    specialSeams: args.specialSeams ?? [],
+    mirrored: false,
+    notes: args.notes ?? [],
+    dimensions: pieceDimensions(cut),
+  }
+}
+
+/**
+ * Build the flat, sewable pieces for the current project. Dimensions are in
+ * millimetres and every fabric piece carries the global seam allowance.
+ */
+export function buildPatternDocument(input: BuildPatternInput): PatternBuildResult {
+  const {
+    polygon,
+    features,
+    calibration,
+    thicknessMm,
+    velcroWidthMm,
+    mirrorSplitsToFarSide,
+  } = input
+
+  if (polygon.length < 3) return fail('Draw the bag outline before generating pieces.')
+  if (!calibration) return fail('Calibrate one measured edge before generating pieces.')
+  if (!(thicknessMm > 0)) return fail('Set a bag thickness greater than 0 first.')
+
+  try {
+    const layout = buildBagLayout(polygon, features, calibration)
+    const mmPerPx = layout.mmPerPx
+    if (!mmPerPx) return fail('Calibrate one measured edge before generating pieces.')
+
+    const polygonMm = scaleToMm(polygon, mmPerPx)
+    const zipperMm = layout.zipper
+      ? {
+          start: {
+            x: layout.zipper.zipper.start.x * mmPerPx,
+            y: layout.zipper.zipper.start.y * mmPerPx,
+          },
+          end: {
+            x: layout.zipper.zipper.end.x * mmPerPx,
+            y: layout.zipper.zipper.end.y * mmPerPx,
+          },
+        }
+      : null
+    const tapeWidthMm = layout.zipperFeature?.widthMm ?? ZIPPER_WIDTH_MM
+    const visibleWidthMm = zipperVisibleWidthMm(tapeWidthMm, SA)
+    const endFabricMm = Math.max(
+      0,
+      layout.zipperFeature?.endFabricMm ?? ZIPPER_END_FABRIC_MM,
+    )
+    const zipperRun = zipperMm
+      ? zipperEnds(zipperMm.start, zipperMm.end, endFabricMm)
+      : null
+    const zipperLengthMm = zipperRun?.teethLength ?? 0
+    const fittedEndFabricMm = zipperRun?.endFabric ?? 0
+
+    const hydrationPortFeature =
+      features.find(
+        (feature) => feature.kind === 'hydration-port' && feature.points.length >= 1,
+      ) ?? null
+    const hydrationPortMm = hydrationPortFeature
+      ? {
+          x: hydrationPortFeature.points[0].x * mmPerPx,
+          y: hydrationPortFeature.points[0].y * mmPerPx,
+        }
+      : null
+
+    const appliedSplitsMm = layout.appliedSplits.map((split) => ({
+      id: split.id,
+      segments: split.segments.map((segment) => ({
+        a: { x: segment.a.x * mmPerPx, y: segment.a.y * mmPerPx },
+        b: { x: segment.b.x * mmPerPx, y: segment.b.y * mmPerPx },
+      })),
+    }))
+
+    const garages = features
+      .filter((feature) => feature.kind === 'zipper-garage' && feature.points.length >= 2)
+      .map((feature) => {
+        const a = {
+          x: feature.points[0].x * mmPerPx,
+          y: feature.points[0].y * mmPerPx,
+        }
+        const b = {
+          x: feature.points[1].x * mmPerPx,
+          y: feature.points[1].y * mmPerPx,
+        }
+        return {
+          feature,
+          panel: zipperGaragePanel(polygonMm, a, b),
+        }
+      })
+
+    const velcroFeatures = features.filter(
+      (feature) => feature.kind === 'velcro-strap' && feature.points.length >= 1,
+    )
+    const laceFeatures = features.filter(
+      (feature) => feature.kind === 'lace-on' && feature.points.length >= 1,
+    )
+
+    const velcroData: VelcroGuideData[] = []
+    for (const feature of velcroFeatures) {
+      const point = {
+        x: feature.points[0].x * mmPerPx,
+        y: feature.points[0].y * mmPerPx,
+      }
+      const widthMm = feature.widthMm ?? velcroWidthMm
+      const marker = velcroMarker(
+        polygonMm,
+        point,
+        widthMm,
+        VELCRO_STRAP_HEIGHT_MM,
+      )
+      if (!marker) continue
+      velcroData.push({
+        point: marker.center,
+        widthMm,
+        marker,
+        detail: `${roundMm(widthMm)} mm wide · ${roundMm(VELCRO_STRAP_HEIGHT_MM)} mm exposed`,
+      })
+    }
+
+    const laceData: LaceGuideData[] = []
+    for (const feature of laceFeatures) {
+      const point = {
+        x: feature.points[0].x * mmPerPx,
+        y: feature.points[0].y * mmPerPx,
+      }
+      const laceLayout = laceOnLayout(polygonMm, point, {
+        margin: LACE_MARGIN_MM,
+        tabWidth: LACE_TAB_WIDTH_MM,
+        targetSpacing: LACE_TARGET_SPACING_MM,
+        depth: LACE_TAB_WIDTH_MM,
+      })
+      if (!laceLayout) continue
+      const cordPoints = laceCordPath(laceLayout)
+      let cordLengthMm = 0
+      for (let i = 1; i < cordPoints.length; i++) {
+        cordLengthMm += distance(cordPoints[i - 1], cordPoints[i])
+      }
+      laceData.push({
+        point,
+        layout: laceLayout,
+        detail: `${laceLayout.tabs.length} tabs · ${roundMm(laceLayout.spacing)} mm centre-to-centre`,
+        cordLengthMm,
+      })
+    }
+
+    const seeds: MarkSeed[] = polygonMm.map((point) => ({
+      point,
+      source: 'outline',
+    }))
+    if (zipperMm) {
+      seeds.push({ point: zipperMm.start, source: 'zipper' })
+      seeds.push({ point: zipperMm.end, source: 'zipper' })
+    }
+    if (hydrationPortMm) {
+      seeds.push({ point: hydrationPortMm, source: 'hydration-port' })
+    }
+    for (const split of appliedSplitsMm) {
+      for (const segment of split.segments) {
+        seeds.push({ point: segment.a, source: 'split' })
+        seeds.push({ point: segment.b, source: 'split' })
+      }
+    }
+    for (const garage of garages) {
+      if (!garage.panel) continue
+      seeds.push({ point: garage.panel.a, source: 'garage' })
+      seeds.push({ point: garage.panel.b, source: 'garage' })
+    }
+    for (const data of velcroData) {
+      seeds.push({ point: data.point, source: 'velcro', detail: data.detail })
+    }
+    for (const data of laceData) {
+      seeds.push({ point: data.point, source: 'lace', detail: data.detail })
+    }
+
+    const marks = buildPatternMarks(polygonMm, seeds)
+    for (const data of velcroData) {
+      const mark = markAtPoint(data.point, polygonMm, marks)
+      data.markId = mark?.id
+      data.stationMm = mark?.stationMm
+    }
+    for (const data of laceData) {
+      const mark = markAtPoint(data.point, polygonMm, marks)
+      data.markId = mark?.id
+      data.stationMm = mark?.stationMm
+    }
+
+    const placementGuides: PatternPlacementGuide[] = [
+      ...velcroData.map((data) => ({
+        id: data.markId ?? 'V?',
+        kind: 'velcro' as const,
+        label: 'Velcro strap',
+        detail: data.detail,
+        point: data.point,
+        normal: data.marker.normal,
+        footprints: [velcroCorners(data.marker)],
+        stationMm: data.stationMm,
+      })),
+      ...laceData.flatMap((data) =>
+        data.layout.tabs.map((tab) => ({
+          id: data.markId ?? 'L?',
+          kind: 'lace' as const,
+          label: 'Lace-on tabs',
+          detail: data.detail,
+          point: tab.center,
+          normal: data.layout.normal,
+          footprints: [tab.corners],
+          stationMm: perimeterStation(polygonMm, tab.center) ?? data.stationMm,
+        })),
+      ),
+    ]
+    const pieces: PatternPiece[] = []
+
+    let cameraSplit = 0
+    layout.pieces.forEach((piece, index) => {
+      const seam = scaleToMm(piece.polygon, mmPerPx)
+      const name =
+        piece.key === PANEL_KEY
+          ? 'Main panel'
+          : piece.key === UPPER_KEY
+            ? 'Upper strip'
+            : `Split piece ${++cameraSplit}`
+      const id = `A${index + 1}`
+      const zipperSeams = zipperMm
+        ? lineOverlapSegments(seam, zipperMm.start, zipperMm.end).map(
+            (segment) =>
+              ({
+                kind: 'zipper',
+                a: segment.a,
+                b: segment.b,
+                label: 'Zipper seam',
+              }) satisfies PatternSpecialSeam,
+          )
+        : []
+      const notes: string[] = []
+      if (zipperSeams.length > 0) {
+        notes.push(
+          `Zipper seam: ${roundMm(tapeWidthMm)} mm tape, ${roundMm(visibleWidthMm)} mm visible.`,
+        )
+      }
+      pieces.push(
+        makePiece({
+          id,
+          name,
+          group: 'camera',
+          seam,
+          notches: notchesForPiece(seam, marks),
+          placements: placementsForPiece(seam, placementGuides),
+          specialSeams: zipperSeams,
+          notes,
+        }),
+      )
+    })
+
+    const mirroredSplits = layout.splitInputs.filter(
+      (split) =>
+        split.points.length >= 2 &&
+        isOutlinePoint(polygon, split.points[0]) &&
+        isOutlinePoint(polygon, split.points[1]),
+    )
+    const excludedSplits = layout.splitInputs.length - mirroredSplits.length
+    const bagBounds = boundsOf(polygonMm)
+    const mirrorAxisX = (bagBounds.minX + bagBounds.maxX) / 2
+    const farPiecesPx = mirrorSplitsToFarSide
+      ? buildPieces(
+          [{ key: FAR_PANEL_KEY, polygon }],
+          mirroredSplits,
+          1.5,
+          polygon,
+        ).pieces
+      : [{ key: FAR_PANEL_KEY, polygon }]
+
+    const farNotes: string[] = []
+    if (!mirrorSplitsToFarSide && layout.splitInputs.length > 0) {
+      farNotes.push('Split seams are camera-side only.')
+    }
+    if (mirrorSplitsToFarSide && excludedSplits > 0) {
+      farNotes.push(
+        `${excludedSplits} split${excludedSplits === 1 ? '' : 's'} touching the zipper or another internal seam remain${excludedSplits === 1 ? 's' : ''} camera-side only.`,
+      )
+    }
+
+    let farSplit = 0
+    farPiecesPx.forEach((piece, index) => {
+      const seam = scaleToMm(piece.polygon, mmPerPx)
+      const name =
+        piece.key === FAR_PANEL_KEY
+          ? 'Far-side panel'
+          : `Far-side split ${++farSplit}`
+      pieces.push(
+        mirrorPiece(
+          makePiece({
+            id: `B${index + 1}`,
+            name,
+            group: 'far',
+            seam,
+            notches: notchesForPiece(seam, marks),
+            placements: placementsForPiece(seam, placementGuides),
+            notes: farNotes,
+            }),
+          mirrorAxisX,
+        ),
+      )
+    })
+
+    const perimeterMm = perimeter(polygonMm)
+    const paddingWidthMm = thicknessMm - PADDING_NARROWER_MM
+    const hasPadding = paddingWidthMm > 0
+    const hydrationPortStationMm = hydrationPortMm
+      ? perimeterStation(polygonMm, hydrationPortMm)
+      : null
+    const hydrationOverlapMm = hydrationPortMm ? HYDRATION_PORT_OVERLAP_MM : 0
+    const stripLengthMm = perimeterMm + hydrationOverlapMm
+    const stripSeam: Pt[] = [
+      { x: SA, y: SA },
+      { x: SA + stripLengthMm, y: SA },
+      { x: SA + stripLengthMm, y: SA + thicknessMm },
+      { x: SA, y: SA + thicknessMm },
+    ]
+    const stripCut: Pt[] = [
+      { x: 0, y: 0 },
+      { x: stripLengthMm + 2 * SA, y: 0 },
+      { x: stripLengthMm + 2 * SA, y: thicknessMm + 2 * SA },
+      { x: 0, y: thicknessMm + 2 * SA },
+    ]
+    pieces.push(
+      makePiece({
+        id: 'S1',
+        name: 'Perimeter strip',
+        group: 'strip',
+        seam: stripSeam,
+        cut: stripCut,
+        quantity: 2,
+        notches: stripNotches(
+          marks,
+          SA,
+          stripLengthMm,
+          thicknessMm,
+          hydrationPortStationMm ?? 0,
+          perimeterMm,
+        ),
+        notes: [
+          'Top long edge joins the camera-side panel; bottom long edge joins the far side.',
+          'Notches run across both long edges.',
+          'Cut two strips from this piece: one outer strip and one inner strip. The inner strip can be a different fabric; it acts as a lining.',
+          'Cut the outer and inner strips about 50 mm longer than the listed length; the extra is mostly trimmed at the hydration-port overlap.',
+          'Sew the inner and outer strips good sides together at one short end, fold so the bad sides face, glue the padding between them, then stitch around the assembly with a smaller seam allowance before joining it to the panels.',
+          hydrationPortMm
+            ? `Leave the short ends open; start and finish at the hydration port and close the loop with the ${HYDRATION_PORT_OVERLAP_MM} mm folded overlap while sewing the zipper-side seam.`
+            : 'Leave the short ends open; join them while sewing the camera-side seam.',
+          ...(hydrationPortMm
+            ? [
+                `The ${HYDRATION_PORT_OVERLAP_MM} mm overlap is included at the hydration-port join.`,
+              ]
+            : []),
+        ],
+      }),
+    )
+
+    garages.forEach((garage, index) => {
+      if (!garage.panel) return
+      pieces.push(
+        makePiece({
+          id: `G${index + 1}`,
+          name: garages.length === 1 ? 'Zipper garage' : `Zipper garage ${index + 1}`,
+          group: 'garage',
+          seam: garage.panel.polygon,
+          notches: notchesForPiece(garage.panel.polygon, marks),
+          specialSeams: [
+            {
+              kind: 'free-edge',
+              a: garage.panel.a,
+              b: garage.panel.b,
+              label: 'Free edge',
+            },
+          ],
+          notes: [
+            `Free edge along the chord: turn under ${SA} mm and leave it unsewn; sew the garage to the panel with a smaller seam allowance so the perimeter seam can catch the free edge later.`,
+          ],
+        }),
+      )
+    })
+
+    if (zipperMm && fittedEndFabricMm > 0) {
+      const tabSeam: Pt[] = [
+        { x: 0, y: 0 },
+        { x: fittedEndFabricMm, y: 0 },
+        { x: fittedEndFabricMm, y: tapeWidthMm },
+        { x: 0, y: tapeWidthMm },
+      ]
+      // The long edges sit flush with the zipper tape, so they get no seam
+      // allowance. Only the two ends are extended for sewing.
+      const tabCut: Pt[] = [
+        { x: -SA, y: 0 },
+        { x: fittedEndFabricMm + SA, y: 0 },
+        { x: fittedEndFabricMm + SA, y: tapeWidthMm },
+        { x: -SA, y: tapeWidthMm },
+      ]
+      pieces.push(
+        makePiece({
+          id: 'F1',
+          name: 'Zipper end fabric',
+          group: 'zipper',
+          seam: tabSeam,
+          cut: tabCut,
+          notches: [],
+          quantity: 2,
+          notes: [
+            `Cut size: ${roundMm(fittedEndFabricMm + 2 * SA)} mm × ${roundMm(tapeWidthMm)} mm; finished tab: ${roundMm(fittedEndFabricMm)} mm × ${roundMm(tapeWidthMm)} mm.`,
+            'No seam allowance on the long edges; they match the tape width. The seam allowance is on the two short ends.',
+            'With good sides together, sew one tab to each end of the zipper tape, turn the tab right side out and topstitch.',
+          ],
+        }),
+      )
+    }
+
+    const edgeBindingLengthMm = 2 * perimeterMm + EDGE_BINDING_OVERLAP_MM
+    const bom: PatternBomItem[] = []
+    if (hasPadding) {
+      bom.push({
+        name: 'Foam padding',
+        quantity: 1,
+        detail: `${roundMm(PADDING_THICKNESS_MM)} mm thick, ${roundMm(paddingWidthMm)} mm wide × ${roundMm(perimeterMm)} mm long; ${roundMm(PADDING_NARROWER_MM)} mm narrower than the ${roundMm(thicknessMm)} mm bag depth.`,
+      })
+    }
+    bom.push({
+      name: 'Edge binding',
+      quantity: 1,
+      detail: `Approx. ${roundMm(edgeBindingLengthMm)} mm (2 × ${roundMm(perimeterMm)} mm panel seams + ${EDGE_BINDING_OVERLAP_MM} mm overlap) to bind both inner panel seams.`,
+    })
+    if (zipperMm) {
+      const openingMm = distance(zipperMm.start, zipperMm.end)
+      bom.push({
+        name: 'Zipper',
+        quantity: 1,
+        detail: `${roundMm(tapeWidthMm)} mm tape, ${roundMm(zipperLengthMm)} mm long in a ${roundMm(openingMm)} mm opening. Order at least ${roundMm(zipperLengthMm + 50)} mm.`,
+      })
+    }
+
+    velcroData.forEach((data, index) => {
+      bom.push({
+        name: velcroData.length === 1 ? 'Velcro strap' : `Velcro strap ${index + 1}`,
+        quantity: 2,
+        detail: `${data.detail}${data.markId ? `, placed at ${data.markId}` : ''}. One strap on each side panel.`,
+      })
+    })
+
+    laceData.forEach((data, index) => {
+      const tabsPerPanel = data.layout.tabs.length
+      const totalTabs = tabsPerPanel * 2
+      const webbingLengthMm = totalTabs * LACE_TAB_LENGTH_MM
+      bom.push({
+        name:
+          laceData.length === 1
+            ? 'Lace-on webbing tabs'
+            : `Lace-on webbing tabs ${index + 1}`,
+        quantity: totalTabs,
+        detail: `${roundMm(LACE_TAB_LENGTH_MM)} mm long × ${roundMm(LACE_TAB_WIDTH_MM)} mm wide each; ${tabsPerPanel} per side panel (${totalTabs} total). Need ${roundMm(webbingLengthMm)} mm of webbing, cut into ${totalTabs} × ${roundMm(LACE_TAB_LENGTH_MM)} mm pieces. Fold each in half to a ${roundMm(LACE_TAB_LOOP_MM)} mm loop; ${SA} mm seam allowance leaves a ${roundMm(LACE_TAB_LOOP_MM - SA)} mm loop for the lace. ${roundMm(data.layout.spacing)} mm centre-to-centre${data.markId ? `, placed at ${data.markId}` : ''}.`,
+      })
+      bom.push({
+        name: laceData.length === 1 ? 'Lace cord' : `Lace cord ${index + 1}`,
+        quantity: 1,
+        detail: `Approx. ${roundMm(data.cordLengthMm * 2)} mm for ${tabsPerPanel} tabs on each side panel.`,
+      })
+    })
+
+    const notes = [
+      `Cut lines include a ${SA} mm seam allowance; dashed lines are seam lines.`,
+      'Velcro, lace and the zipper are BOM items. Dashed velcro/lace guides are placement references, not cut lines.',
+      'Placement guides are repeated on both side panels; hardware quantities include both sides.',
+      'Far-side pieces are mirror-reversed horizontally so they can be cut with the fabric right side up.',
+    ]
+    if (hydrationPortMm) {
+      notes.push(
+        `Hydration port: the perimeter strip starts at the port and overlaps by ${HYDRATION_PORT_OVERLAP_MM} mm at the join. The strip seam is ${roundMm(stripLengthMm)} mm for the ${roundMm(perimeterMm)} mm perimeter.`,
+      )
+    }
+    if (zipperMm) {
+      const openingMm = distance(zipperMm.start, zipperMm.end)
+      notes.push(
+        `The zipper seam is the panel centreline. Both pieces have ${SA} mm allowances, so a ${roundMm(tapeWidthMm)} mm tape leaves ${roundMm(visibleWidthMm)} mm visible.`,
+      )
+      if (fittedEndFabricMm > 0) {
+        notes.push(
+          `The zipper itself is ${roundMm(zipperLengthMm)} mm long in a ${roundMm(openingMm)} mm opening. Sew a ${roundMm(fittedEndFabricMm)} mm × ${roundMm(tapeWidthMm)} mm fabric tab to each end. Cut the tab flush with the tape's long edges (no seam allowance there).`,
+        )
+      }
+    } else {
+      notes.push(
+        layout.zipperFeature
+          ? 'The zipper feature could not be applied to this outline.'
+          : 'No zipper feature: the camera-side panel is one piece.',
+      )
+    }
+    if (mirrorSplitsToFarSide) {
+      notes.push('Outline-to-outline split seams are mirrored onto the far side.')
+    } else if (layout.splitInputs.length > 0) {
+      notes.push(
+        'Split seams are camera-side only. Enable Mirror splits to far side to repeat them.',
+      )
+    }
+    if (mirrorSplitsToFarSide && excludedSplits > 0) {
+      notes.push(
+        `${excludedSplits} split${excludedSplits === 1 ? '' : 's'} touching the zipper or another internal seam remain${excludedSplits === 1 ? 's' : ''} camera-side only.`,
+      )
+    }
+    if (garages.some((garage) => garage.panel)) {
+      notes.push(
+        `Zipper garage free edge: turn under ${SA} mm and leave it unsewn. Sew the garage to the panel with a smaller seam allowance so the perimeter seam can catch the free edge later. The side panel is cut underneath the overlay.`,
+      )
+    }
+    if (!hasPadding) {
+      notes.push(
+        `Bag depth is ${roundMm(PADDING_NARROWER_MM)} mm or less, so there is no room for the foam padding.`,
+      )
+    }
+    notes.push(
+      `Edge binding: allow about ${roundMm(edgeBindingLengthMm)} mm to bind both inner panel seams.`,
+    )
+
+    const cameraPieces = pieces.filter((piece) => piece.group === 'camera')
+    const farPieces = pieces.filter((piece) => piece.group === 'far')
+    const splitPieces = [...cameraPieces, ...farPieces].filter((piece) =>
+      /split/i.test(piece.name),
+    )
+    const zipperPieces = pieces.filter((piece) =>
+      piece.specialSeams.some((seam) => seam.kind === 'zipper'),
+    )
+    const endFabricPieces = pieces.filter((piece) => piece.group === 'zipper')
+    const garagePieces = pieces.filter((piece) => piece.group === 'garage')
+    const stripPiece = pieces.find((piece) => piece.group === 'strip') ?? null
+    const velcroIds = Array.from(
+      new Set(
+        velcroData
+          .map((data) => data.markId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    )
+    const laceIds = Array.from(
+      new Set(
+        laceData
+          .map((data) => data.markId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    )
+    const velcroBomNames = bom
+      .filter((item) => item.name.startsWith('Velcro'))
+      .map((item) => item.name)
+    const laceTabBomNames = bom
+      .filter((item) => item.name.startsWith('Lace-on webbing'))
+      .map((item) => item.name)
+    const hardwareIds = [...velcroIds, ...laceIds]
+    const cameraSplitSeams = appliedSplitsMm.flatMap(
+      (split) => split.segments,
+    )
+    const farSplitSeams = mirrorSplitsToFarSide
+      ? cameraSplitSeams.map((segment) => ({
+          a: mirrorPoint(segment.a, mirrorAxisX),
+          b: mirrorPoint(segment.b, mirrorAxisX),
+        }))
+      : []
+    const cameraPlacements = cameraPieces.flatMap(
+      (piece) => piece.placements,
+    )
+    const farPlacements = farPieces.flatMap((piece) => piece.placements)
+    const farOutline = mirrorPolygon(polygonMm, mirrorAxisX)
+    const farHydrationPort = hydrationPortMm
+      ? mirrorPoint(hydrationPortMm, mirrorAxisX)
+      : null
+    const cameraCutOutline = offsetPolygonMm(polygonMm, SA) ?? polygonMm
+    const farCutOutline = offsetPolygonMm(farOutline, SA) ?? farOutline
+    const zipperLine = zipperMm
+      ? { a: zipperMm.start, b: zipperMm.end }
+      : null
+    const garagePanelPolygon =
+      garages.find((garage) => garage.panel)?.panel?.polygon ?? null
+    const splitPanels = [
+      {
+        label: 'Camera side',
+        outline: polygonMm,
+        cutOutline: cameraCutOutline,
+        seams: cameraSplitSeams,
+        placements: [],
+        zipper: null,
+        garage: null,
+        hydrationPort: hydrationPortMm,
+      },
+      {
+        label: 'Far side',
+        outline: farOutline,
+        cutOutline: farCutOutline,
+        seams: farSplitSeams,
+        placements: [],
+        zipper: null,
+        garage: null,
+        hydrationPort: farHydrationPort,
+      },
+    ]
+    const zipperPanels = [
+      { ...splitPanels[0], zipper: zipperLine },
+      splitPanels[1],
+    ]
+    const garagePanels = [
+      { ...zipperPanels[0], garage: garagePanelPolygon },
+      zipperPanels[1],
+    ]
+    const markedPanels = [
+      { ...garagePanels[0], placements: cameraPlacements },
+      { ...garagePanels[1], placements: farPlacements },
+    ]
+
+    const assembly: AssemblyStep[] = [
+      {
+        id: 'test-fit',
+        title: 'Test-fit the non-zipper side',
+        summary:
+          'Print the far-side pattern at 100%, trim off the seam allowance for the test fit and check the paper panel on the frame before cutting fabric.',
+        instructions: [
+          'Print the far-side pages from the pattern PDF at 100% actual size and check the 50 mm scale bar.',
+          'Cut out the far-side pieces, then trim off the 10 mm seam allowance along the dashed seam line so the paper matches the finished bag size.',
+          'Tape the trimmed pieces together and test the paper panel on the frame in its final position.',
+          'A bit too small is better than a bit too big. When perfectly flat the paper should not overlap the frame tubes. It may be helpful to tape or glue the pattern to cardboard for this step. If the fit needs changing, adjust the bag outline in the app, regenerate the pattern and print a new test panel.',
+        ],
+        pieceIds: farPieces.map((piece) => piece.id),
+        bomItems: [],
+        hardwareIds: [],
+        diagram: 'test-fit',
+      },
+      {
+        id: 'cut',
+        title: 'Cut the fabric pieces',
+        summary:
+          'Tape the pattern pieces together, cut the fabric and piece the outer and inner perimeter strips if needed. Leave the strips about 50 mm longer than the pattern.',
+        instructions: [
+          'Tape all pattern pages together and cut the required fabric pieces in the quantities shown. Keep the 10 mm seam allowance on the solid cut line.',
+          'If your fabric is not long or wide enough to cut the perimeter strip in one piece, cut several sections and sew them together until both the outer and inner strips are long enough.',
+          'The inner and outer perimeter strips must be continuous at this point.',
+          'Leave the outer and inner perimeter strips about 50 mm longer than the pattern length. The extra is trimmed when you close the loop at the hydration port.',
+          'Cut the padding. It can be several pieces because it will be glued to the fabric.',
+          'Transfer the notches.',
+        ],
+        pieceIds: pieces.map((piece) => piece.id),
+        bomItems: [
+          ...(hasPadding ? ['Foam padding'] : []),
+          'Edge binding',
+        ],
+        hardwareIds: [],
+        diagram: 'cut',
+      },
+    ]
+
+    if (splitPieces.length > 0) {
+      assembly.push({
+        id: 'split-seams',
+        title: 'Sew and topstitch the splits',
+        summary: 'Join the split body pieces back together, press the seams and topstitch them before installing the zipper.',
+        instructions: [
+          `Lay out the camera-side split pieces${mirrorSplitsToFarSide ? ' and the mirrored far-side split pieces' : ''}.`,
+          'With right sides together, sew each split seam with a 10 mm allowance, matching the split notch IDs.',
+          'Press each seam open so the panel lies flat.',
+          'Topstitch along both sides of each split seam.',
+        ],
+        pieceIds: [...cameraPieces, ...farPieces].map((piece) => piece.id),
+        bomItems: [],
+        hardwareIds: [],
+        diagram: 'split',
+        panels: splitPanels,
+      })
+    }
+
+    if (zipperMm) {
+      assembly.push({
+        id: 'zipper-ends',
+        title: 'Assemble the Zipper',
+        summary:
+          fittedEndFabricMm > 0
+            ? 'Install the pull, close the zipper and sew and topstitch a tab to each end of the tape.'
+            : 'Install the pull and close the zipper, with the pull around the middle of the tape.',
+        instructions: [
+          'Make sure the zipper pull is installed on the zipper tape.',
+          'The zipper should be fully closed, with the pull somewhere around the middle of the tape.',
+          ...(fittedEndFabricMm > 0
+            ? [
+                `Take one ${roundMm(fittedEndFabricMm + 2 * SA)} mm × ${roundMm(tapeWidthMm)} mm end-fabric tab (${roundMm(fittedEndFabricMm)} mm finished length plus ${SA} mm seam allowance at each short end). Place the good side of the tab against the good side of the zipper tape at one end. Sew across the end, turn the tab right side out and topstitch. Repeat at the other end.`,
+              ]
+            : []),
+        ],
+        pieceIds: endFabricPieces.map((piece) => piece.id),
+        bomItems: ['Zipper'],
+        hardwareIds: [],
+        diagram: 'zipper-ends',
+      })
+
+      assembly.push({
+        id: 'zipper',
+        title: 'Install the zipper',
+        summary:
+          'Sew the assembled zipper between the upper and lower camera-side pieces, topstitch it and compare the panel with the far-side pattern.',
+        instructions: [
+          'Before sewing, check the zipper orientation so that the pull finishes inside the garage added in the next step.',
+          'Sew one side of the zipper tape to the upper piece, then the other side to the lower piece. Work from the same end so the pieces stay aligned.',
+          `If your zipper tape is ${roundMm(tapeWidthMm)} mm wide and you have used ${SA} mm seam allowances, there should now be ${roundMm(visibleWidthMm)} mm of zipper showing.`,
+          'Topstitch along both sides of the zipper.',
+          'Compare the assembled camera side with the far-side pattern; the outlines should be the same size.',
+        ],
+        pieceIds: zipperPieces.map((piece) => piece.id),
+        bomItems: ['Zipper'],
+        hardwareIds: [],
+        diagram: 'zipper',
+        panels: zipperPanels,
+      })
+    }
+
+    if (garagePieces.length > 0) {
+      assembly.push({
+        id: 'garage',
+        title: 'Add the zipper garage',
+        summary: 'Turn under the free edge, sew the garage down with a smaller seam allowance and leave the free edge unsewn for the perimeter seam.',
+        instructions: [
+          `Turn the free edge of the garage under by ${SA} mm and press and stitch.`,
+          'Place the garage right side up over the zipper end, matching its notches to the panel.',
+          'Sew the garage to the panel with a smaller seam allowance than the final 10 mm join.',
+          'Leave the free edge unsewn, obviously',
+        ],
+        pieceIds: garagePieces.map((piece) => piece.id),
+        newPieceIds: garagePieces.map((piece) => piece.id),
+        bomItems: [],
+        hardwareIds: [],
+        diagram: 'garage',
+        panels: garagePanels,
+      })
+    }
+
+    const markIds = Array.from(
+      new Set([...hardwareIds, ...(hydrationPortMm ? ['H1'] : [])]),
+    )
+    assembly.push({
+      id: 'mark',
+      title: 'Mark the hardware and strip checkpoints',
+      summary:
+        hardwareIds.length > 0
+          ? 'Mark the hardware positions and corner notches on the good side of both side panels and the perimeter strip.'
+          : 'Mark the strip corner notches and checkpoints on the good side of both side panels and the perimeter strip.',
+      instructions: [
+        hardwareIds.length > 0
+          ? `On the good side of both side panels, mark every ${hardwareIds.join(' / ')} position.`
+          : 'On the good side of both side panels, check the notches and any placement marks.',
+        'On the good side of the inner strip, mark the matching hardware positions and every corner notch.',
+        ...(hydrationPortMm
+          ? [
+              'Mark the hydration-port end and the overlap so the strip ends line up when you close the loop.',
+            ]
+          : []),
+        'Transfer the notches to the inner strip and foam as needed.',
+      ],
+      pieceIds: [
+        ...cameraPieces.map((piece) => piece.id),
+        ...farPieces.map((piece) => piece.id),
+        ...(stripPiece ? [stripPiece.id] : []),
+      ],
+      bomItems: [],
+      hardwareIds: markIds,
+      diagram: 'mark',
+      panels: markedPanels,
+    })
+
+    if (velcroData.length > 0 || laceData.length > 0) {
+      const hardwareLabels = [
+        ...(velcroData.length > 0 ? ['velcro straps'] : []),
+        ...(laceData.length > 0 ? ['lace tabs'] : []),
+      ]
+      const hardwareInstructions: string[] = []
+      if (velcroData.length > 0) {
+        hardwareInstructions.push(
+          'Fold each velcro strap in half at the mark. The folded edge points toward the bag centre and the free ends point outward.',
+        )
+      }
+      if (laceData.length > 0) {
+        hardwareInstructions.push(
+          `Cut each lace tab to ${roundMm(LACE_TAB_LENGTH_MM)} mm. Fold it in half at the mark, with the folded edge toward the bag centre and the free ends pointing outward. The ${roundMm(LACE_TAB_LOOP_MM)} mm loop loses ${SA} mm to the seam allowance, leaving a ${roundMm(LACE_TAB_LOOP_MM - SA)} mm loop for the lace.`,
+        )
+      }
+      hardwareInstructions.push(
+        'The tab sits on the good/outside face of the panel. Stitch through the fold with a box-X or bar tack.',
+      )
+      if (velcroData.length > 0) {
+        hardwareInstructions.push(
+          'For velcro, with the panel good side up, the hook (rough) side faces up toward the frame and the loop (soft) side faces down away from the frame. The hook side should stick to the loop side when closed. This keeps the rough hook side turned inward instead of exposed; any exposed loop side is harmless to clothing.',
+        )
+      }
+      hardwareInstructions.push('Repeat at the matching marks on the other panel.')
+      assembly.push({
+        id: 'hardware',
+        title: 'Attach the body hardware',
+        summary: `Sew the ${hardwareLabels.join(' and ')} to both side panels at the marked positions.`,
+        instructions: hardwareInstructions,
+        pieceIds: [...cameraPieces, ...farPieces].map((piece) => piece.id),
+        bomItems: [...velcroBomNames, ...laceTabBomNames],
+        hardwareIds,
+        diagram: 'hardware',
+        panels: markedPanels,
+      })
+    }
+
+    assembly.push({
+      id: 'strip',
+      title: hasPadding ? 'Build the padded perimeter strip' : 'Build the perimeter strip',
+      summary: hasPadding
+        ? 'Place the good sides of the outer perimeter strip and inner perimeter strip together, sew one short end, fold the bad sides together, then glue the foam padding between them into a sandwich and stitch around the assembly with a smaller seam allowance.'
+        : 'Place the good sides of the outer perimeter strip and inner perimeter strip together, sew one short end, fold the bad sides together and stitch around the assembly with a smaller seam allowance.',
+      instructions: [
+        hasPadding
+          ? 'The inner and outer strips must be continuous at this point, if you needed to sew several pieces together to get the required length, that should be done. The padding may be several pieces as it will be glued in.'
+          : 'The inner and outer strips must be continuous at this point, if you needed to sew several pieces together to get the required length, that should be done.',
+        'Place the good sides of the inner and outer perimeter strips together and sew them together across one short end with a 10 mm seam allowance.',
+        'Fold the joined strips apart so their bad (wrong) sides face each other.',
+        ...(hasPadding
+          ? [
+              `Using spray glue or rubber cement, glue the ${roundMm(PADDING_THICKNESS_MM)} mm foam padding between the two strips. The foam should be centred and butted up against the sewn edge. You will end up with a long unpadded tail. This is fine; it will mostly be trimmed when you close the loop.`,
+            ]
+          : []),
+        'Run a stitch around the assembly with a smaller seam allowance than the final 10 mm join.',
+        hydrationPortMm
+          ? 'Leave the other short end open. The loop is closed at the H1 hydration port while sewing the zipper side.'
+          : 'Leave the other short end open. The loop is closed while sewing the zipper side.',
+      ],
+      pieceIds: stripPiece ? [stripPiece.id] : [],
+      bomItems: [
+        ...(hasPadding ? ['Foam padding'] : []),
+      ],
+      hardwareIds: hydrationPortMm ? ['H1'] : [],
+      diagram: 'strip',
+    })
+
+    assembly.push({
+      id: 'join-camera',
+      title: zipperMm
+        ? 'Join the zipper side and close the strip'
+        : 'Join the camera side and close the strip',
+      summary: hydrationPortMm
+        ? 'Start at the hydration port, join the camera-side panel to the top edge and close the strip with a folded overlap.'
+        : `Sew the camera-side panel to the top long edge of the ${hasPadding ? 'padded strip' : 'perimeter strip'} and join the strip ends.`,
+      instructions: [
+        `Place the camera-side panel and the ${hasPadding ? 'padded strip' : 'perimeter strip'} right sides together.`,
+        hydrationPortMm
+          ? 'Align the panel and strip at the H1 hydration-port mark and start sewing there.'
+          : 'Align the panel and strip at the marked strip join and start sewing there.',
+        'Match every notch around the perimeter.',
+        ...(hydrationPortMm
+          ? [
+              'Sew in the direction that leaves the top-tube section for last when the hydration port is at the head tube.',
+              'When you return to the port, trim the strip to leave about 20 mm: fold 10 mm under and overlap the starting end by about 10 mm. Instead of folding the end under, you can finish the raw trimmed edge with a short piece of binding.',
+              'Finish sewing the end down over the start. This closes the strip loop and puts the overlap at the hydration port.',
+            ]
+          : [
+              'Sew the full seam with a 10 mm allowance and join the strip ends at the marked join.',
+            ]),
+        ...(zipperMm
+          ? []
+          : [
+              'Work steadily around the perimeter; the notches keep the panel aligned.',
+            ]),
+      ],
+      pieceIds: [
+        ...cameraPieces.map((piece) => piece.id),
+        ...(stripPiece ? [stripPiece.id] : []),
+      ],
+      bomItems: [],
+      hardwareIds: hydrationPortMm ? ['H1'] : [],
+      diagram: 'join-camera',
+      panels: [markedPanels[0]],
+    })
+
+    assembly.push({
+      id: 'join-far',
+      title: 'Join the far side to the assembled camera side',
+      summary: `Sew the far-side panel to the bottom long edge of the now-closed ${hasPadding ? 'padded strip' : 'perimeter strip'}.`,
+      instructions: [
+        `${hydrationPortMm ? 'The strip is now a closed loop, aside from the opening for the hydration port.' : 'The strip is now a closed loop.'} Place the far-side panel and the ${hasPadding ? 'padded strip' : 'perimeter strip'} right sides together.`,
+        hydrationPortMm
+          ? 'Start sewing at the bottom of the hydration port, working your way around the perimeter and matching every notch.'
+          : 'Start sewing at the marked strip join, working your way around the perimeter and matching every notch.',
+        zipperMm
+          ? 'Sew the full seam with a 10 mm allowance, ensuring hardware and notches align as you go, backstitching at both ends.'
+          : `Sew the seam but leave a ${TURNING_GAP_MM} mm turning gap. Backstitch on both sides of the gap.`,
+      ],
+      pieceIds: [
+        ...farPieces.map((piece) => piece.id),
+        ...(stripPiece ? [stripPiece.id] : []),
+      ],
+      bomItems: [],
+      hardwareIds: [],
+      diagram: 'join-far',
+      panels: [markedPanels[0], markedPanels[1]],
+    })
+
+    assembly.push({
+      id: 'turn',
+      title: 'Turn the bag right side out and test-fit it',
+      summary: 'Turn the bag through the zipper opening and check the fit on the bike before binding.',
+      instructions: [
+        zipperMm
+          ? 'Open the zipper fully and turn the bag right side out through the opening.'
+          : 'Turn the bag right side out through the turning gap.',
+        'Push out the corners and check that the hardware aligns well.',
+        'Check the fit on the bike now. Fix anything that is not right before binding.',
+      ],
+      pieceIds: [],
+      bomItems: [],
+      hardwareIds: [],
+    })
+
+    assembly.push({
+      id: 'bind',
+      title: 'Bind the inner seams',
+      summary:
+        'Turn the bag back inside out, trim the excess seam allowance even, bind the raw edges and turn the bag right side out.',
+      instructions: [
+        'Turn the bag back inside out.',
+        'Trim the excess seam allowance so both panel-to-strip seams are even.',
+        'Bind the raw edges.',
+        ...(zipperMm
+          ? []
+          : [
+              'Leave the turning gap open while binding, then fold its edges in and slip-stitch it closed.',
+            ]),
+        'Turn the bag right side out.',
+      ],
+      pieceIds: [],
+      bomItems: ['Edge binding'],
+      hardwareIds: [],
+    })
+
+    const construction = assembly.map((step) => step.summary)
+
+    const document: PatternDocument = {
+      pieces,
+      bom,
+      construction,
+      assembly,
+      notes,
+      seamAllowanceMm: SA,
+      thicknessMm,
+      mirrorSplitsToFarSide,
+      zipper: zipperMm
+        ? {
+            tapeWidthMm,
+            visibleWidthMm,
+            openingMm: distance(zipperMm.start, zipperMm.end),
+            zipperLengthMm,
+            endFabricMm: fittedEndFabricMm,
+          }
+        : null,
+    }
+    return { ok: true, document }
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'Could not generate the pattern pieces.')
+  }
+}

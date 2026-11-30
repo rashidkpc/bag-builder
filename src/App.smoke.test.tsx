@@ -1,0 +1,194 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import App from './App'
+import { useProjectStore } from './store/project'
+
+describe('App', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    cleanup()
+  })
+
+  beforeEach(() => {
+    localStorage.clear()
+    window.location.hash = ''
+    useProjectStore.getState().reset()
+  })
+
+  it('renders the upload empty state without sidebar panels', async () => {
+    render(<App />)
+    expect(await screen.findByText(/upload a side-on photo/i)).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Bag body' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Hardware' })).toBeNull()
+    expect(screen.queryByText('Dimensions')).toBeNull()
+  })
+
+  it('enables Get the Pattern only after the measurements are confirmed', async () => {
+    useProjectStore.setState({
+      image: null,
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      calibration: null,
+      thicknessMm: 30,
+    })
+
+    render(<App />)
+
+    expect(
+      await screen.findByText(/Confirm the reference edge, length and bag thickness/i),
+    ).toBeTruthy()
+    expect(screen.queryByText('Dimensions')).toBeNull()
+
+    const patternButton = () =>
+      screen.getByRole('button', { name: 'Get the Pattern' }) as HTMLButtonElement
+    expect(patternButton().disabled).toBe(true)
+
+    act(() => {
+      useProjectStore.getState().setCalibration({ edge: 0, lengthMm: 500 })
+    })
+    expect(patternButton().disabled).toBe(true)
+
+    act(() => {
+      useProjectStore.getState().confirmMeasurements()
+    })
+
+    expect(patternButton().disabled).toBe(false)
+  })
+
+  it('asks for confirmation before starting a new bag from the sidebar link', async () => {
+    useProjectStore.setState({
+      image: null,
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      calibration: null,
+      thicknessMm: 30,
+    })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+
+    render(<App />)
+
+    const startOver = await screen.findByRole('button', { name: 'Start Over' })
+    expect(startOver.closest('aside')).toBeTruthy()
+
+    fireEvent.click(startOver)
+    expect(confirm).toHaveBeenCalledWith(
+      'Start over? This clears the photo and the outlined bag.',
+    )
+    expect(useProjectStore.getState().polygon).toHaveLength(4)
+
+    confirm.mockReturnValue(true)
+    fireEvent.click(startOver)
+    expect(useProjectStore.getState().polygon).toHaveLength(0)
+  })
+
+  it('computes volume from a calibrated outline without area or perimeter readouts', async () => {
+    // 100 px square, top edge calibrated to 500 mm => 5 mm/px => 500 mm square.
+    useProjectStore.setState({
+      image: null,
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      calibration: { edge: 0, lengthMm: 500 },
+      thicknessMm: 30,
+      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
+      editingTarget: { kind: 'body' },
+    })
+
+    render(<App />)
+
+    // 500 × 500 × 30 mm = 7 500 000 mm³ = 7.5 L.
+    expect(await screen.findByText('7.50 L')).toBeTruthy()
+    expect(screen.queryByText(/fabric area/i)).toBeNull()
+    expect(screen.queryByText(/perimeter strip length/i)).toBeNull()
+    expect(screen.queryByText(/cm²/)).toBeNull()
+    // The duplicate flat side-panel preview is gone; colours are edited in the stage.
+    expect(screen.queryByRole('img', { name: /side panel/i })).toBeNull()
+  })
+
+  it('opens the separate pattern-pieces page from the header', async () => {
+    useProjectStore.setState({
+      image: null,
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      calibration: { edge: 0, lengthMm: 500 },
+      thicknessMm: 30,
+      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
+      features: [
+        {
+          id: 'split',
+          kind: 'split-piece',
+          points: [
+            { x: 30, y: 0 },
+            { x: 70, y: 100 },
+          ],
+        },
+      ],
+    })
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Get the Pattern' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Pattern pieces' }),
+    ).toBeTruthy()
+    expect(screen.getByText('Main panel')).toBeTruthy()
+    expect(screen.getByText('Far-side panel')).toBeTruthy()
+    expect(screen.getByText('Perimeter strip')).toBeTruthy()
+    expect(screen.getByText('Camera-side pieces')).toBeTruthy()
+
+    fireEvent.click(screen.getByLabelText('Mirror splits to far side'))
+    expect(useProjectStore.getState().mirrorSplitsToFarSide).toBe(true)
+  })
+
+  it('opens the assembly tutorial from the pattern page and goes back', async () => {
+    useProjectStore.setState({
+      image: null,
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      calibration: { edge: 0, lengthMm: 500 },
+      thicknessMm: 30,
+      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
+      features: [],
+    })
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Get the Pattern' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Assembly tutorial' }),
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: 'Assembly tutorial' }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('heading', { name: 'Bind the inner seams' }),
+    ).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to pattern/ }))
+    expect(
+      await screen.findByRole('heading', { name: 'Pattern pieces' }),
+    ).toBeTruthy()
+  })
+})

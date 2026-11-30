@@ -1,0 +1,702 @@
+import { useProjectStore } from '../store/project'
+import { FEATURE_FLAGS } from '../featureFlags'
+import { FEATURE_LABELS } from '../featureLabels'
+import { area, mmPerPxFromEdge, scaleToMm } from '../geometry/polygon'
+import {
+  ZIPPER_END_FABRIC_MM,
+  ZIPPER_INSET_MM,
+  ZIPPER_WIDTH_MM,
+  clampZipperInset,
+  zipperEnds,
+  zipperSplit,
+  zipperVisibleWidthMm,
+} from '../geometry/zipper'
+import { zipperGaragePanel } from '../geometry/garage'
+import { buildPieces } from '../geometry/pieces'
+import {
+  LACE_MARGIN_MM,
+  LACE_TAB_WIDTH_MM,
+  LACE_TARGET_SPACING_MM,
+  laceOnLayout,
+} from '../geometry/lace'
+import {
+  HYDRATION_PORT_OVERLAP_MM,
+  SEAM_ALLOWANCE_MM,
+  VELCRO_STRAP_HEIGHT_MM,
+  measurementsMatch,
+} from '../model'
+import type { BagFeature } from '../model'
+import type { Pt } from '../geometry/types'
+import {
+  DEFAULT_COLORS,
+  HYDRATION_PORT_COLOR,
+  PANEL_KEY,
+  UPPER_KEY,
+  ZIPPER_KEY,
+  defaultColorForKind,
+} from '../patternColors'
+import { fmtMm, fmtVolume, round1 } from '../lib/format'
+import { BodyEdgeTable } from './BodyEdgeTable'
+import { BodyEditorGuide } from './BodyEditorGuide'
+import { DimensionsFields } from './DimensionsFields'
+
+function colorForFeature(feature: BagFeature, patternColors: Record<string, string>): string {
+  if (feature.kind === 'hydration-port') return HYDRATION_PORT_COLOR
+  return feature.kind === 'zipper'
+    ? (patternColors[ZIPPER_KEY] ?? DEFAULT_COLORS[ZIPPER_KEY])
+    : (patternColors[feature.id] ?? defaultColorForKind(feature.kind))
+}
+
+/** Slope of a line relative to horizontal, positive when it rises to the right. */
+function absoluteAngleFromHorizontal(a: Pt, b: Pt): number {
+  let deg = (Math.atan2(-(b.y - a.y), b.x - a.x) * 180) / Math.PI
+  while (deg <= -90) deg += 180
+  while (deg > 90) deg -= 180
+  return deg
+}
+
+function fmtAbsoluteAngle(deg: number): string {
+  const rounded = round1(deg)
+  if (rounded === 0) return '0.0°'
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)}°`
+}
+
+function FeatureLineTable({
+  caption,
+  length,
+  angle,
+}: {
+  caption: string
+  length: string
+  angle: number
+}) {
+  return (
+    <div className="edge-table-wrap">
+      <table className="dims-table edge-table">
+        <caption className="edge-table-caption">{caption}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Edge</th>
+            <th scope="col" className="num">
+              Length
+            </th>
+            <th scope="col" className="num">
+              Absolute
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td className="num">{length}</td>
+            <td className="num">{fmtAbsoluteAngle(angle)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export function FeaturesPanel() {
+  const polygon = useProjectStore((s) => s.polygon)
+  const calibration = useProjectStore((s) => s.calibration)
+  const features = useProjectStore((s) => s.features)
+  const pending = useProjectStore((s) => s.pendingFeature)
+  const pendingPreviewPoint = useProjectStore((s) => s.pendingPreviewPoint)
+  const editingTarget = useProjectStore((s) => s.editingTarget)
+  const velcroWidthMm = useProjectStore((s) => s.velcroWidthMm)
+  const patternColors = useProjectStore((s) => s.patternColors)
+  const thicknessMm = useProjectStore((s) => s.thicknessMm)
+  const confirmedMeasurements = useProjectStore((s) => s.confirmedMeasurements)
+  const startFeature = useProjectStore((s) => s.startFeature)
+  const cancelFeature = useProjectStore((s) => s.cancelFeature)
+  const removeFeature = useProjectStore((s) => s.removeFeature)
+  const startEditBody = useProjectStore((s) => s.startEditBody)
+  const startEdit = useProjectStore((s) => s.startEdit)
+  const stopEdit = useProjectStore((s) => s.stopEdit)
+  const startFeatureEdit = useProjectStore((s) => s.startFeatureEdit)
+  const addZipper = useProjectStore((s) => s.addZipper)
+  const setVelcroWidth = useProjectStore((s) => s.setVelcroWidth)
+  const setFeatureWidth = useProjectStore((s) => s.setFeatureWidth)
+  const setZipperInset = useProjectStore((s) => s.setZipperInset)
+  const setZipperWidth = useProjectStore((s) => s.setZipperWidth)
+  const setZipperEndFabric = useProjectStore((s) => s.setZipperEndFabric)
+
+  const bodyReady = polygon.length >= 3
+  const measurementsConfirmed = measurementsMatch(
+    confirmedMeasurements,
+    calibration,
+    thicknessMm,
+  )
+  const canPlaceSized = bodyReady && calibration != null && measurementsConfirmed
+  const sizedDisabledTitle = !bodyReady
+    ? 'Finish the body first'
+    : calibration == null
+      ? 'Calibrate first'
+      : !measurementsConfirmed
+        ? 'Confirm the measurements first'
+        : undefined
+  const mmPerPx =
+    calibration && bodyReady
+      ? mmPerPxFromEdge(polygon, calibration.edge, calibration.lengthMm)
+      : null
+  const volumeLiters =
+    mmPerPx != null && thicknessMm > 0
+      ? (area(scaleToMm(polygon, mmPerPx)) * thicknessMm) / 1_000_000
+      : null
+  const zipperFeature = features.find((feature) => feature.kind === 'zipper') ?? null
+  const hydrationPortFeature =
+    features.find((feature) => feature.kind === 'hydration-port') ?? null
+  const zipperGarageFeature =
+    features.find((feature) => feature.kind === 'zipper-garage') ?? null
+  const zipperFits =
+    mmPerPx != null && zipperSplit(polygon, ZIPPER_INSET_MM / mmPerPx) != null
+  const editingBody = editingTarget?.kind === 'body'
+  const editingFeature =
+    editingTarget?.kind === 'feature'
+      ? (features.find((feature) => feature.id === editingTarget.id) ?? null)
+      : null
+  const laceParamsPx = mmPerPx
+    ? {
+        margin: LACE_MARGIN_MM / mmPerPx,
+        tabWidth: LACE_TAB_WIDTH_MM / mmPerPx,
+        targetSpacing: LACE_TARGET_SPACING_MM / mmPerPx,
+        depth: LACE_TAB_WIDTH_MM / mmPerPx,
+      }
+    : null
+
+  const instruction =
+    pending?.kind === 'lace-on'
+      ? pending.editId
+        ? 'Click an edge to move the lace-on tabs.'
+        : 'Click an edge to place the lace-on tabs.'
+      : pending?.kind === 'velcro-strap'
+        ? pending.editId
+          ? 'Click a point on a bag edge to move the strap.'
+          : 'Click a point on a bag edge to add a velcro strap.'
+        : pending?.kind === 'split-piece'
+          ? pending.points.length === 0
+            ? 'Click the first point on the edge or seam of one piece.'
+            : 'Click the second point on the same piece — the split cannot cross a seam.'
+          : pending?.kind === 'hydration-port'
+            ? pending.editId
+              ? 'Click the perimeter point where the strip ends should meet.'
+              : 'Click the bag outline where the perimeter strip ends should meet.'
+            : pending?.points.length === 0
+              ? 'Click the first point on a bag edge.'
+              : 'Click the second point on a bag edge.'
+
+  const pendingVelcroWidth = pending?.editId
+    ? (features.find((feature) => feature.id === pending.editId)?.widthMm ?? velcroWidthMm)
+    : velcroWidthMm
+
+  const pendingLine =
+    pending &&
+    (pending.kind === 'zipper-garage' || pending.kind === 'split-piece') &&
+    pending.points.length >= 1 &&
+    pendingPreviewPoint
+      ? {
+          caption: pending.kind === 'zipper-garage' ? 'Free edge' : 'Split',
+          lengthPx: Math.hypot(
+            pendingPreviewPoint.x - pending.points[0].x,
+            pendingPreviewPoint.y - pending.points[0].y,
+          ),
+          angle: absoluteAngleFromHorizontal(pending.points[0], pendingPreviewPoint),
+        }
+      : null
+  const pendingLineLength =
+    pendingLine && pendingLine.lengthPx > 0.5
+      ? mmPerPx != null
+        ? fmtMm(pendingLine.lengthPx * mmPerPx)
+        : `${Math.round(pendingLine.lengthPx)} px`
+      : null
+
+  const effectiveZipperInsetMm = (feature: BagFeature): number => {
+    const stored = feature.insetMm ?? ZIPPER_INSET_MM
+    if (!mmPerPx) return stored
+    const clamped = clampZipperInset(polygon, stored / mmPerPx)
+    return clamped != null ? clamped * mmPerPx : stored
+  }
+  const zipperWidthOf = (feature: BagFeature): number =>
+    feature.widthMm ?? ZIPPER_WIDTH_MM
+  const zipperVisibleWidthOf = (feature: BagFeature): number =>
+    zipperVisibleWidthMm(zipperWidthOf(feature), SEAM_ALLOWANCE_MM)
+
+  const featureMeta = (feature: BagFeature) => {
+    if (feature.kind === 'zipper') {
+      return `${Math.round(effectiveZipperInsetMm(feature))} mm · ${round1(
+        zipperVisibleWidthOf(feature),
+      )} mm wide`
+    }
+    if (feature.kind === 'velcro-strap') {
+      return `${round1(feature.widthMm ?? velcroWidthMm)} mm`
+    }
+    if (feature.kind === 'hydration-port') {
+      return `${HYDRATION_PORT_OVERLAP_MM} mm overlap`
+    }
+    if (feature.kind === 'zipper-garage' || feature.kind === 'split-piece') {
+      if (feature.points.length < 2) return null
+      return fmtAbsoluteAngle(
+        absoluteAngleFromHorizontal(feature.points[0], feature.points[1]),
+      )
+    }
+    return null
+  }
+
+  const editorDetails = (feature: BagFeature) => {
+    if (feature.kind === 'zipper') {
+      const split =
+        mmPerPx != null
+          ? zipperSplit(polygon, effectiveZipperInsetMm(feature) / mmPerPx)
+          : null
+      const openingPx = split?.zipper.lengthMm ?? null
+      const openingMm =
+        openingPx != null && mmPerPx != null ? openingPx * mmPerPx : null
+      const endFabricMm = feature.endFabricMm ?? ZIPPER_END_FABRIC_MM
+      const run =
+        openingMm != null
+          ? zipperEnds({ x: 0, y: 0 }, { x: openingMm, y: 0 }, endFabricMm)
+          : null
+      return (
+        <>
+          <label className="field">
+            <span>Zipper tape width (mm)</span>
+            <input
+              type="number"
+              min={1}
+              step={0.1}
+              value={round1(zipperWidthOf(feature))}
+              onChange={(e) => setZipperWidth(feature.id, Number(e.target.value))}
+            />
+          </label>
+          <p className="readout">
+            Visible width {round1(zipperVisibleWidthOf(feature))} mm
+          </p>
+          <p className="hint">
+            Uses the standard {SEAM_ALLOWANCE_MM} mm seam allowance on each side.
+          </p>
+          {zipperVisibleWidthOf(feature) <= 0 && (
+            <p className="hint">
+              The two {SEAM_ALLOWANCE_MM} mm seam allowances use up the tape width, leaving no visible zipper.
+            </p>
+          )}
+          <label className="field">
+            <span>Fabric at each end (mm)</span>
+            <input
+              type="number"
+              min={0}
+              step={0.5}
+              value={round1(endFabricMm)}
+              onChange={(e) =>
+                setZipperEndFabric(feature.id, Number(e.target.value))
+              }
+            />
+          </label>
+          <p className="hint">
+            The zipper tape stops this far from each edge; fabric tabs fill the
+            gap at the same width as the tape.
+          </p>
+          {run && openingMm != null && (
+            <p className="readout">
+              {round1(run.teethLength)} mm tape in a {round1(openingMm)} mm opening
+            </p>
+          )}
+          <label className="field">
+            <span>Inset from top edge (mm)</span>
+            <input
+              type="number"
+              min={1}
+              step={0.1}
+              value={round1(effectiveZipperInsetMm(feature))}
+              onChange={(e) => setZipperInset(feature.id, Number(e.target.value))}
+            />
+          </label>
+          <p className="hint">Or drag the zipper line up or down on the photo.</p>
+          {effectiveZipperInsetMm(feature) < zipperWidthOf(feature) / 2 && (
+            <p className="hint">
+              The inset is smaller than half the tape width, so the zipper tape may
+              extend past the top edge. Increase the inset or reduce the tape width.
+            </p>
+          )}
+        </>
+      )
+    }
+
+    if (feature.kind === 'hydration-port') {
+      return (
+        <>
+          <p className="readout">Perimeter strip join</p>
+          <p className="hint">
+            The two ends of the perimeter strip meet here and overlap by{' '}
+            {HYDRATION_PORT_OVERLAP_MM} mm. The strip is cut {HYDRATION_PORT_OVERLAP_MM} mm
+            longer to allow for it.
+          </p>
+        </>
+      )
+    }
+
+    if (feature.kind === 'velcro-strap') {
+      return (
+        <>
+          <label className="field">
+            <span>Strap width (mm)</span>
+            <input
+              type="number"
+              min={1}
+              step={0.1}
+              value={round1(feature.widthMm ?? velcroWidthMm)}
+              onChange={(e) => setFeatureWidth(feature.id, Number(e.target.value))}
+            />
+          </label>
+          <p className="hint">
+            The exposed length is {fmtMm(VELCRO_STRAP_HEIGHT_MM)}, enough to wrap a
+            34.9 mm tube with overlap. Trim it to fit.
+          </p>
+        </>
+      )
+    }
+
+    if (feature.kind === 'zipper-garage') {
+      const garage =
+        feature.points.length >= 2
+          ? zipperGaragePanel(polygon, feature.points[0], feature.points[1])
+          : null
+      const freeEdgePx = garage
+        ? Math.hypot(garage.a.x - garage.b.x, garage.a.y - garage.b.y)
+        : null
+      const freeEdgeLabel =
+        freeEdgePx != null
+          ? mmPerPx != null
+            ? fmtMm(freeEdgePx * mmPerPx)
+            : `${Math.round(freeEdgePx)} px`
+          : null
+      const garageAngle = garage ? absoluteAngleFromHorizontal(garage.a, garage.b) : null
+      return (
+        <>
+          {freeEdgeLabel != null && garageAngle != null ? (
+            <FeatureLineTable caption="Free edge" length={freeEdgeLabel} angle={garageAngle} />
+          ) : (
+            <p className="readout">Free edge set by two outline points.</p>
+          )}
+          <p className="hint">Move the two anchor points to change the free edge.</p>
+        </>
+      )
+    }
+
+    if (feature.kind === 'split-piece') {
+      const zipperInsetPx =
+        zipperFeature && mmPerPx
+          ? clampZipperInset(polygon, (zipperFeature.insetMm ?? ZIPPER_INSET_MM) / mmPerPx)
+          : null
+      const zipper = zipperInsetPx != null ? zipperSplit(polygon, zipperInsetPx) : null
+      const base = zipper
+        ? [
+            { key: PANEL_KEY, polygon: zipper.main },
+            { key: UPPER_KEY, polygon: zipper.upper },
+          ]
+        : [{ key: PANEL_KEY, polygon }]
+      const splitFeatures = features
+        .filter((item) => item.kind === 'split-piece' && item.points.length >= 2)
+        .map((item) => ({
+          id: item.id,
+          points: item.points,
+          side: item.newSideNormal,
+        }))
+      const built = buildPieces(base, splitFeatures, 1.5, polygon)
+      const applied = built.applied.find((entry) => entry.id === feature.id) ?? null
+      const chordPx = applied
+        ? applied.segments.reduce(
+            (sum, segment) =>
+              sum + Math.hypot(segment.a.x - segment.b.x, segment.a.y - segment.b.y),
+            0,
+          )
+        : null
+      const firstChord = applied?.segments[0] ?? null
+      const lastChord = applied?.segments[applied.segments.length - 1] ?? null
+      const splitAngle =
+        firstChord && lastChord
+          ? absoluteAngleFromHorizontal(firstChord.a, lastChord.b)
+          : null
+      const splitLengthLabel =
+        chordPx != null
+          ? mmPerPx != null
+            ? fmtMm(chordPx * mmPerPx)
+            : `${Math.round(chordPx)} px`
+          : null
+      return (
+        <>
+          {applied && splitLengthLabel != null && splitAngle != null ? (
+            <FeatureLineTable caption="Split" length={splitLengthLabel} angle={splitAngle} />
+          ) : (
+            <p className="readout">
+              {applied
+                ? 'Split stays inside the pieces.'
+                : 'This split does not stay inside one piece.'}
+            </p>
+          )}
+          <p className="hint">
+            {applied
+              ? 'Use Move to change the split. The smaller side takes the new colour by default; every piece can be coloured on the Pattern pieces page.'
+              : 'Move the two anchor points so they sit on one piece. A split cannot cross the zipper or another seam.'}
+          </p>
+        </>
+      )
+    }
+
+    const layout =
+      laceParamsPx && feature.points.length >= 1
+        ? laceOnLayout(polygon, feature.points[0], laceParamsPx)
+        : null
+    const tabCount = layout?.tabs.length ?? 0
+    return (
+      <>
+        <p className="readout">
+          {tabCount > 0
+            ? `${tabCount} tab${tabCount === 1 ? '' : 's'} · about ${Math.round(LACE_TARGET_SPACING_MM)} mm apart`
+            : 'Tabs fit to the selected edge.'}
+        </p>
+        <p className="hint">Select a different edge to move the tabs.</p>
+      </>
+    )
+  }
+
+  return (
+    <section>
+      {editingBody && <h2>Bag body</h2>}
+
+      {pending ? (
+        <>
+          <p className="editor-heading">
+            {pending.editId ? 'Move' : 'Add'} {FEATURE_LABELS[pending.kind]}
+          </p>
+          {pending.kind === 'velcro-strap' && (
+            <label className="field">
+              <span>{pending.editId ? 'Strap width (mm)' : 'Default strap width (mm)'}</span>
+              <input
+                type="number"
+                min={1}
+                step={0.1}
+                value={pendingVelcroWidth}
+                onChange={(e) => {
+                  const value = Number(e.target.value)
+                  if (pending.editId) setFeatureWidth(pending.editId, value)
+                  else setVelcroWidth(value)
+                }}
+              />
+            </label>
+          )}
+          {pending.kind === 'lace-on' && (
+            <p className="hint">
+              3/4 in webbing, about 75 mm apart, 1/2 in from each end. Edges with velcro or another
+              lace-on can't be used.
+            </p>
+          )}
+          {pending.kind === 'hydration-port' && (
+            <p className="hint">
+              The perimeter strip ends meet here and overlap by {HYDRATION_PORT_OVERLAP_MM} mm.
+              Only one hydration port is allowed.
+            </p>
+          )}
+          <p className="readout">{instruction}</p>
+          {pendingLine && pendingLineLength != null && (
+            <FeatureLineTable
+              caption={pendingLine.caption}
+              length={pendingLineLength}
+              angle={pendingLine.angle}
+            />
+          )}
+          <div className="editor-actions">
+            <button type="button" className="btn ghost" onClick={cancelFeature}>
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : editingBody ? (
+        <>
+          <BodyEditorGuide />
+          <DimensionsFields />
+          {volumeLiters != null && (
+            <div className="calculations">
+              <div className="stat-row">
+                <span>Volume</span>
+                <strong>{fmtVolume(volumeLiters)}</strong>
+              </div>
+            </div>
+          )}
+          <BodyEdgeTable polygon={polygon} mmPerPx={mmPerPx} />
+          {bodyReady && (
+            <div className="editor-actions">
+              <button
+                type="button"
+                className="btn primary"
+                onClick={stopEdit}
+                disabled={!measurementsConfirmed}
+                title={!measurementsConfirmed ? 'Confirm the measurements first' : undefined}
+              >
+                Done
+              </button>
+            </div>
+          )}
+        </>
+      ) : editingFeature ? (
+        <>
+          <p className="editor-heading">Edit {FEATURE_LABELS[editingFeature.kind]}</p>
+          {editorDetails(editingFeature)}
+          <div className="editor-actions">
+            {editingFeature.kind === 'zipper' ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setZipperInset(editingFeature.id, ZIPPER_INSET_MM)}
+              >
+                Reset inset to 1 in
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => startFeatureEdit(editingFeature.id)}
+              >
+                Move
+              </button>
+            )}
+            <button type="button" className="btn primary" onClick={stopEdit}>
+              Done
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {!bodyReady || !measurementsConfirmed ? (
+            <p className="hint">
+              {!bodyReady
+                ? 'Add at least three outline points in the Bag body editor before adding hardware.'
+                : 'Confirm the reference edge, length and bag thickness in the Bag body editor before adding sized hardware.'}
+            </p>
+          ) : (
+            <>
+              <div className="feature-actions">
+                {!zipperFeature && (
+                  <button
+                    type="button"
+                    className="btn block"
+                    onClick={addZipper}
+                    disabled={!canPlaceSized || !zipperFits}
+                    title={
+                      sizedDisabledTitle ??
+                      (!zipperFits
+                        ? 'The panel is too shallow for the default zipper inset'
+                        : undefined)
+                    }
+                  >
+                    + Zipper
+                  </button>
+                )}
+                {!zipperGarageFeature && (
+                  <button
+                    type="button"
+                    className="btn block"
+                    onClick={() => startFeature('zipper-garage')}
+                    disabled={!bodyReady}
+                  >
+                    + Zipper garage
+                  </button>
+                )}
+                {!hydrationPortFeature && (
+                  <button
+                    type="button"
+                    className="btn block"
+                    onClick={() => startFeature('hydration-port')}
+                    disabled={!bodyReady}
+                  >
+                    + Hydration port
+                  </button>
+                )}
+                {FEATURE_FLAGS.splits && (
+                  <button
+                    type="button"
+                    className="btn block"
+                    onClick={() => startFeature('split-piece')}
+                    disabled={!bodyReady}
+                  >
+                    + Split piece
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn block"
+                  onClick={() => startFeature('velcro-strap')}
+                  disabled={!canPlaceSized}
+                  title={sizedDisabledTitle}
+                >
+                  + Velcro strap
+                </button>
+                <button
+                  type="button"
+                  className="btn block"
+                  onClick={() => startFeature('lace-on')}
+                  disabled={!canPlaceSized}
+                  title={sizedDisabledTitle}
+                >
+                  + Lace-on tabs
+                </button>
+              </div>
+
+            </>
+          )}
+
+          <ul className="feature-list">
+            <li>
+              <span className="feature-dot body-dot" aria-hidden="true" />
+              <span className="feature-name">Bag body</span>
+              <span className="feature-meta">
+                {volumeLiters != null ? fmtVolume(volumeLiters) : `${polygon.length} pts`}
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={startEditBody}
+                aria-label="Edit bag body"
+                title="Edit"
+              >
+                ✎
+              </button>
+            </li>
+            {features.map((feature) => {
+              const meta = featureMeta(feature)
+              return (
+                <li key={feature.id}>
+                  <span
+                    className="feature-dot"
+                    style={{ background: colorForFeature(feature, patternColors) }}
+                    aria-hidden="true"
+                  />
+                  <span className="feature-name">{FEATURE_LABELS[feature.kind]}</span>
+                  {meta && <span className="feature-meta">{meta}</span>}
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => startEdit(feature.id)}
+                    aria-label={`Edit ${FEATURE_LABELS[feature.kind]}`}
+                    title="Edit"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn remove"
+                    onClick={() => removeFeature(feature.id)}
+                    aria-label={`Remove ${FEATURE_LABELS[feature.kind]}`}
+                    title="Remove"
+                  >
+                    ×
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+}

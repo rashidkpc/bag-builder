@@ -1,0 +1,287 @@
+import { useEffect, useRef, useState } from 'react'
+import { useProjectStore } from './store/project'
+import { measurementsMatch } from './model'
+import { clearStorage, loadImage, loadProject, saveImage, saveProject } from './lib/persist'
+import { loadImageFile } from './lib/image'
+import { TraceStage } from './components/TraceStage'
+import { FeaturesPanel } from './components/FeaturesPanel'
+import { PatternPage } from './components/PatternPage'
+import { AssemblyPage } from './components/AssemblyPage'
+import './App.css'
+
+type View = 'bag' | 'pattern' | 'assembly'
+
+function viewFromHash(): View {
+  if (window.location.hash === '#pattern') return 'pattern'
+  if (window.location.hash === '#assembly') return 'assembly'
+  return 'bag'
+}
+
+export default function App() {
+  const image = useProjectStore((s) => s.image)
+  const polygon = useProjectStore((s) => s.polygon)
+  const calibration = useProjectStore((s) => s.calibration)
+  const thicknessMm = useProjectStore((s) => s.thicknessMm)
+  const confirmedMeasurements = useProjectStore((s) => s.confirmedMeasurements)
+  const setImage = useProjectStore((s) => s.setImage)
+  const hydrate = useProjectStore((s) => s.hydrate)
+  const reset = useProjectStore((s) => s.reset)
+
+  const [view, setView] = useState<View>(() => viewFromHash())
+  const [hydrated, setHydrated] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [dragOver, setDragOver] = useState(false)
+  const fileRef = useRef<HTMLInputElement | null>(null)
+
+  // Restore any saved project on first load.
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const [project, img] = await Promise.all([loadProject(), loadImage()])
+      if (!alive) return
+      if (project || img) {
+        hydrate({
+          polygon: project?.polygon,
+          calibration: project?.calibration,
+          thicknessMm: project?.thicknessMm,
+          features: project?.features,
+          velcroWidthMm: project?.velcroWidthMm,
+          mirrorSplitsToFarSide: project?.mirrorSplitsToFarSide,
+          patternColors: project?.patternColors,
+          confirmedMeasurements: project?.confirmedMeasurements,
+          image: img,
+        })
+      }
+      setHydrated(true)
+    })()
+    return () => {
+      alive = false
+    }
+  }, [hydrate])
+
+  useEffect(() => {
+    const onHashChange = () => setView(viewFromHash())
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  // Persist edits (debounced) and the image.
+  useEffect(() => {
+    if (!hydrated) return
+    let timer: number | undefined
+    const unsubscribe = useProjectStore.subscribe((state, prev) => {
+      if (
+        state.polygon !== prev.polygon ||
+        state.calibration !== prev.calibration ||
+        state.thicknessMm !== prev.thicknessMm ||
+        state.features !== prev.features ||
+        state.velcroWidthMm !== prev.velcroWidthMm ||
+        state.mirrorSplitsToFarSide !== prev.mirrorSplitsToFarSide ||
+        state.patternColors !== prev.patternColors ||
+        state.confirmedMeasurements !== prev.confirmedMeasurements
+      ) {
+        if (timer) window.clearTimeout(timer)
+        timer = window.setTimeout(() => {
+          const s = useProjectStore.getState()
+          saveProject({
+            polygon: s.polygon,
+            calibration: s.calibration,
+            thicknessMm: s.thicknessMm,
+            features: s.features,
+            velcroWidthMm: s.velcroWidthMm,
+            mirrorSplitsToFarSide: s.mirrorSplitsToFarSide,
+            patternColors: s.patternColors,
+            confirmedMeasurements: s.confirmedMeasurements,
+          })
+        }, 300)
+      }
+      if (state.image !== prev.image) {
+        if (state.image) void saveImage(state.image)
+      }
+    })
+    return () => {
+      unsubscribe()
+      if (timer) window.clearTimeout(timer)
+    }
+  }, [hydrated])
+
+  const openPattern = () => {
+    setView('pattern')
+    window.location.hash = 'pattern'
+  }
+
+  const backToBag = () => {
+    setView('bag')
+    window.location.hash = ''
+  }
+
+  const openAssembly = () => {
+    setView('assembly')
+    window.location.hash = 'assembly'
+  }
+
+  const backToPattern = () => {
+    setView('pattern')
+    window.location.hash = 'pattern'
+  }
+
+  const handleFile = async (file: File | null | undefined) => {
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setError('That file does not look like an image.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const img = await loadImageFile(file)
+      setImage(img)
+      backToBag()
+    } catch {
+      setError('Could not read that image. Try another file.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleReset = async () => {
+    if (!window.confirm('Start over? This clears the photo and the outlined bag.')) return
+    reset()
+    backToBag()
+    await clearStorage()
+  }
+
+  if (!hydrated) {
+    return <div className="boot">Loading…</div>
+  }
+
+  const measurementsConfirmed = measurementsMatch(
+    confirmedMeasurements,
+    calibration,
+    thicknessMm,
+  )
+  const canOpenPattern =
+    polygon.length >= 3 && calibration != null && thicknessMm > 0 && measurementsConfirmed
+  const showSidebar = image != null || polygon.length > 0
+
+  return (
+    <div className="app">
+      <header className="app-header">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            FB
+          </span>
+          <div>
+            <h1>Frame Bag Generator</h1>
+            <p>Trace a bag profile on a side-on photo to get real-world dimensions.</p>
+          </div>
+        </div>
+        <div className="header-actions">
+          {view === 'pattern' && (
+            <>
+              <button type="button" className="btn ghost" onClick={backToBag}>
+                ← Back to bag
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={openAssembly}
+                disabled={!canOpenPattern}
+              >
+                Assembly tutorial <span aria-hidden="true">→</span>
+              </button>
+            </>
+          )}
+          {view === 'assembly' && (
+            <button type="button" className="btn ghost" onClick={backToPattern}>
+              ← Back to pattern
+            </button>
+          )}
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              void handleFile(e.target.files?.[0])
+              e.target.value = ''
+            }}
+          />
+        </div>
+      </header>
+
+      {error && <div className="banner error">{error}</div>}
+      {busy && <div className="banner">Loading image…</div>}
+
+      {view === 'pattern' ? (
+        <PatternPage onBack={backToBag} />
+      ) : view === 'assembly' ? (
+        <AssemblyPage onBack={backToPattern} />
+      ) : (
+      <main className="workspace">
+        <section
+          className={`stage-wrap${dragOver ? ' drag-over' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDragOver(true)
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setDragOver(false)
+            void handleFile(e.dataTransfer.files?.[0])
+          }}
+        >
+          {image ? (
+            <TraceStage onReplacePhoto={() => fileRef.current?.click()} />
+          ) : (
+            <div className="empty">
+              <div className="empty-card">
+                <h2>Upload a side-on photo of your bike</h2>
+                <p>
+                  Shoot the frame square-on, from a few metres back, with the whole front triangle in
+                  view. Then trace the bag outline and enter one measured edge to set the scale.
+                </p>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => fileRef.current?.click()}
+                >
+                  Choose photo
+                </button>
+                <p className="muted">or drag &amp; drop an image here</p>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {showSidebar && (
+          <aside className="sidebar">
+            <div className="sidebar-scroll">
+              <FeaturesPanel />
+            </div>
+            <div className="sidebar-footer">
+              <button
+                type="button"
+                className="btn primary"
+                onClick={openPattern}
+                disabled={!canOpenPattern}
+              >
+                Get the Pattern
+              </button>
+              <button
+                type="button"
+                className="sidebar-new"
+                onClick={() => void handleReset()}
+              >
+                Start Over
+              </button>
+            </div>
+          </aside>
+        )}
+      </main>
+      )}
+    </div>
+  )
+}
