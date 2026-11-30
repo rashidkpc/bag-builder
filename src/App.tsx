@@ -3,7 +3,11 @@ import { useProjectStore } from './store/project'
 import { measurementsMatch } from './model'
 import { clearStorage, loadImage, loadProject, saveImage, saveProject } from './lib/persist'
 import { loadImageFile } from './lib/image'
-import { EXAMPLE_PROJECT } from './exampleProject'
+import {
+  EXAMPLE_IMAGE_SIZE,
+  EXAMPLE_PROJECT,
+  scaleExampleProject,
+} from './exampleProject'
 import { TraceStage } from './components/TraceStage'
 import { FeaturesPanel } from './components/FeaturesPanel'
 import { PatternPage } from './components/PatternPage'
@@ -166,15 +170,20 @@ export default function App() {
         type: blob.type || 'image/webp',
       })
       const img = await loadImageFile(file)
+      const example = scaleExampleProject(
+        EXAMPLE_PROJECT,
+        img,
+        EXAMPLE_IMAGE_SIZE,
+      )
       hydrate({
-        polygon: EXAMPLE_PROJECT.polygon,
-        calibration: EXAMPLE_PROJECT.calibration,
-        thicknessMm: EXAMPLE_PROJECT.thicknessMm,
-        features: EXAMPLE_PROJECT.features,
-        velcroWidthMm: EXAMPLE_PROJECT.velcroWidthMm,
-        mirrorSplitsToFarSide: EXAMPLE_PROJECT.mirrorSplitsToFarSide,
-        patternColors: EXAMPLE_PROJECT.patternColors,
-        confirmedMeasurements: EXAMPLE_PROJECT.confirmedMeasurements,
+        polygon: example.polygon,
+        calibration: example.calibration,
+        thicknessMm: example.thicknessMm,
+        features: example.features,
+        velcroWidthMm: example.velcroWidthMm,
+        mirrorSplitsToFarSide: example.mirrorSplitsToFarSide,
+        patternColors: example.patternColors,
+        confirmedMeasurements: example.confirmedMeasurements,
         image: img,
       })
       backToBag()

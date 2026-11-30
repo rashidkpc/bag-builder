@@ -56,6 +56,8 @@ describe('App', () => {
     ).toBeTruthy()
     const state = useProjectStore.getState()
     expect(state.polygon).toHaveLength(6)
+    expect(state.polygon[0].x).toBeCloseTo(622.65, 1)
+    expect(state.polygon[0].y).toBeCloseTo(386.0, 1)
     expect(state.calibration).toEqual({ edge: 0, lengthMm: 575 })
     expect(state.thicknessMm).toBe(40)
     expect(state.features.some((feature) => feature.kind === 'zipper')).toBe(

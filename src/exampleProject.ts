@@ -1,4 +1,36 @@
 import type { StoredProject } from './model'
+import type { Pt } from './geometry/types'
+
+/**
+ * The example polygon was traced against the app's 2400 px-wide resize of the
+ * 3933×2949 original photo. The bundled sample image is smaller, so the project
+ * points are scaled onto the loaded image before hydrating.
+ */
+export const EXAMPLE_IMAGE_SIZE = { width: 2400, height: 1799 }
+
+export function scaleExampleProject(
+  project: StoredProject,
+  actualSize: { width: number; height: number },
+  recordedSize = EXAMPLE_IMAGE_SIZE,
+): StoredProject {
+  const sx = actualSize.width / recordedSize.width
+  const sy = actualSize.height / recordedSize.height
+  if (Math.abs(sx - 1) < 1e-9 && Math.abs(sy - 1) < 1e-9) return project
+
+  const scalePoint = (point: Pt): Pt => ({
+    x: point.x * sx,
+    y: point.y * sy,
+  })
+
+  return {
+    ...project,
+    polygon: project.polygon.map(scalePoint),
+    features: project.features.map((feature) => ({
+      ...feature,
+      points: feature.points.map(scalePoint),
+    })),
+  }
+}
 
 /** A complete example bag, loaded from the fresh-state "See an example" action. */
 export const EXAMPLE_PROJECT: StoredProject = {
