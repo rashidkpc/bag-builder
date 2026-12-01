@@ -61,6 +61,12 @@ export interface PatternPdfTile {
   hasRight: boolean
   hasAbove: boolean
   hasBelow: boolean
+  /** Page rectangle a split part is clipped to, so parts stay in their cell. */
+  clip?: { left: number; top: number; width: number; height: number }
+  /** True when the piece was cut into parts to fit a packed sheet. */
+  split?: boolean
+  /** Rotation applied to the piece geometry, in radians. */
+  angle?: number
 }
 
 export interface PatternPdfPage {
@@ -237,161 +243,670 @@ function planTiledPdf(document: PatternDocument, spec: PdfPageSpec): PatternPdfP
   return { spec, pages, tiles, totalPages: pages.length }
 }
 
-interface PackedPage {
-  layout: PdfPageLayout
-  shelves: { y: number; height: number; right: number }[]
-  usedHeight: number
-  tiles: PatternPdfTile[]
+/* ------------------------------------------------------------------ *
+ * A0/A1 packing
+ *
+ * Pieces are packed by their real outline on a coarse raster grid, so a
+ * curved panel can nest into the empty corners of its neighbours instead of
+ * being boxed into its bounding rectangle. The grid doubles as the collision
+ * structure: a cell is either free or taken, so overlapping placements are
+ * impossible.
+ * ------------------------------------------------------------------ */
+
+/** Raster resolution for packed sheets, in millimetres. */
+export const RASTER_MM = 2
+/** Angles tried when rotation optimisation is on. */
+const ROTATION_STEP_DEG = 15
+/** Clearance kept around each piece for notch labels and marks. */
+const MASK_MARGIN_CELLS = 2
+
+interface RasterMask {
+  bits: Uint32Array
+  words: number
+  widthCells: number
+  heightCells: number
+  /** Piece-space position of cell (0, 0). */
+  minX: number
+  minY: number
 }
 
-const PACK_GAP_MM = 4
-
-function newPackedPage(layout: PdfPageLayout): PackedPage {
-  return { layout, shelves: [], usedHeight: 0, tiles: [] }
+interface MaskCacheEntry {
+  raw: RasterMask
+  dilated: RasterMask
+  area: number
 }
 
-function packedTile(
-  piece: PatternPiece,
-  bounds: ReturnType<typeof printBounds>,
-  page: PackedPage,
+interface PackVariant {
+  angle: number
+  mask: RasterMask
+}
+
+interface PackUnit {
+  piece: PatternPiece
+  variants: PackVariant[]
+  area: number
+  /** Visible window in piece millimetres when a piece is cut into parts. */
+  window?: {
+    x: number
+    y: number
+    width: number
+    height: number
+    cols: number
+    rows: number
+    col: number
+    row: number
+  }
+}
+
+function wordsFor(cells: number): number {
+  return Math.max(1, Math.ceil(cells / 32))
+}
+
+function setBit(mask: RasterMask, row: number, cell: number) {
+  mask.bits[row * mask.words + (cell >>> 5)] |= 1 << (cell & 31)
+}
+
+function countBits(mask: RasterMask): number {
+  let total = 0
+  for (let i = 0; i < mask.bits.length; i++) {
+    let value = mask.bits[i]
+    while (value !== 0) {
+      value &= value - 1
+      total++
+    }
+  }
+  return total
+}
+
+/** Fill the outline of a rotated piece onto the packing raster. */
+function rasterizePiece(piece: PatternPiece, angle: number): RasterMask {
+  const points = (piece.cut.length >= 3 ? piece.cut : piece.seam).map(
+    (point) => ({
+      x: point.x * Math.cos(angle) - point.y * Math.sin(angle),
+      y: point.x * Math.sin(angle) + point.y * Math.cos(angle),
+    }),
+  )
+
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const point of points) {
+    minX = Math.min(minX, point.x)
+    minY = Math.min(minY, point.y)
+    maxX = Math.max(maxX, point.x)
+    maxY = Math.max(maxY, point.y)
+  }
+
+  const originX = Math.floor(minX / RASTER_MM) * RASTER_MM
+  const originY = Math.floor(minY / RASTER_MM) * RASTER_MM
+  const widthCells = Math.max(1, Math.ceil((maxX - originX) / RASTER_MM))
+  const heightCells = Math.max(1, Math.ceil((maxY - originY) / RASTER_MM))
+  const mask: RasterMask = {
+    bits: new Uint32Array(wordsFor(widthCells) * heightCells),
+    words: wordsFor(widthCells),
+    widthCells,
+    heightCells,
+    minX: originX,
+    minY: originY,
+  }
+
+  for (let row = 0; row < heightCells; row++) {
+    const y = originY + (row + 0.5) * RASTER_MM
+    const crossings: number[] = []
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i]
+      const b = points[(i + 1) % points.length]
+      if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
+        crossings.push(a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y))
+      }
+    }
+    crossings.sort((a, b) => a - b)
+    for (let i = 0; i + 1 < crossings.length; i += 2) {
+      const start = Math.max(
+        0,
+        Math.ceil((crossings[i] - originX) / RASTER_MM - 0.5),
+      )
+      const end = Math.min(
+        widthCells - 1,
+        Math.floor((crossings[i + 1] - originX) / RASTER_MM - 0.5),
+      )
+      for (let cell = start; cell <= end; cell++) setBit(mask, row, cell)
+    }
+  }
+
+  return mask
+}
+
+/** Grow a mask by whole cells so labels and marks keep clear of neighbours. */
+function dilateMask(mask: RasterMask, radius: number): RasterMask {
+  if (radius <= 0) return mask
+  const widthCells = mask.widthCells + radius * 2
+  const heightCells = mask.heightCells + radius * 2
+  const words = wordsFor(widthCells)
+  const bits = new Uint32Array(words * heightCells)
+
+  for (let sourceRow = 0; sourceRow < mask.heightCells; sourceRow++) {
+    const sourceBase = sourceRow * mask.words
+    for (let dy = -radius; dy <= radius; dy++) {
+      const targetRow = sourceRow + dy + radius
+      if (targetRow < 0 || targetRow >= heightCells) continue
+      const targetBase = targetRow * words
+      for (let word = 0; word < mask.words; word++) {
+        const value = mask.bits[sourceBase + word]
+        if (value === 0) continue
+        for (let dx = -radius; dx <= radius; dx++) {
+          const shift = radius + dx
+          const bitShift = shift & 31
+          const wordShift = shift >>> 5
+          const high = bitShift === 0 ? value : value << bitShift
+          const low = bitShift === 0 ? 0 : value >>> (32 - bitShift)
+          const index = targetBase + word + wordShift
+          if (index < targetBase + words) bits[index] |= high
+          if (low !== 0 && index + 1 < targetBase + words) {
+            bits[index + 1] |= low
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    bits,
+    words,
+    widthCells,
+    heightCells,
+    minX: mask.minX - radius * RASTER_MM,
+    minY: mask.minY - radius * RASTER_MM,
+  }
+}
+
+/** Cut a window out of a mask, used when a piece is split into parts. */
+function cropMask(
+  mask: RasterMask,
   x: number,
   y: number,
+  width: number,
+  height: number,
+): RasterMask | null {
+  const startCol = Math.max(0, Math.floor((x - mask.minX) / RASTER_MM))
+  const endCol = Math.min(
+    mask.widthCells,
+    Math.ceil((x + width - mask.minX) / RASTER_MM),
+  )
+  const startRow = Math.max(0, Math.floor((y - mask.minY) / RASTER_MM))
+  const endRow = Math.min(
+    mask.heightCells,
+    Math.ceil((y + height - mask.minY) / RASTER_MM),
+  )
+  if (endCol <= startCol || endRow <= startRow) return null
+
+  const widthCells = endCol - startCol
+  const heightCells = endRow - startRow
+  const cropped: RasterMask = {
+    bits: new Uint32Array(wordsFor(widthCells) * heightCells),
+    words: wordsFor(widthCells),
+    widthCells,
+    heightCells,
+    minX: mask.minX + startCol * RASTER_MM,
+    minY: mask.minY + startRow * RASTER_MM,
+  }
+  let empty = true
+  for (let row = 0; row < heightCells; row++) {
+    for (let cell = 0; cell < widthCells; cell++) {
+      const source = (startRow + row) * mask.words + ((startCol + cell) >>> 5)
+      if (mask.bits[source] & (1 << ((startCol + cell) & 31))) {
+        setBit(cropped, row, cell)
+        empty = false
+      }
+    }
+  }
+  return empty ? null : cropped
+}
+
+function maskForPiece(
+  piece: PatternPiece,
+  angle: number,
+  cache: Map<string, MaskCacheEntry>,
+): MaskCacheEntry {
+  const key = `${piece.id}|${angle}`
+  const cached = cache.get(key)
+  if (cached) return cached
+  const raw = rasterizePiece(piece, angle)
+  const entry: MaskCacheEntry = {
+    raw,
+    dilated: dilateMask(raw, MASK_MARGIN_CELLS),
+    area: countBits(raw),
+  }
+  cache.set(key, entry)
+  return entry
+}
+
+function anglesFor(allowRotation: boolean): number[] {
+  if (!allowRotation) return [0]
+  const angles: number[] = []
+  for (let degrees = 0; degrees < 360; degrees += ROTATION_STEP_DEG) {
+    angles.push((degrees * Math.PI) / 180)
+  }
+  return angles
+}
+
+/**
+ * Turn one piece into packable units. Pieces that fit the sheet become a
+ * single unit with one variant per allowed angle; pieces that are larger than
+ * the sheet are cut into an axis-aligned grid of parts.
+ */
+function unitsForPiece(
+  piece: PatternPiece,
+  layout: PdfPageLayout,
+  allowRotation: boolean,
+  cache: Map<string, MaskCacheEntry>,
+): PackUnit[] {
+  const cols = Math.floor(layout.width / RASTER_MM)
+  const rows = Math.floor(layout.height / RASTER_MM)
+  const variants: PackVariant[] = []
+  let area = 0
+  for (const angle of anglesFor(allowRotation)) {
+    const entry = maskForPiece(piece, angle, cache)
+    if (entry.dilated.widthCells > cols || entry.dilated.heightCells > rows) {
+      continue
+    }
+    variants.push({ angle, mask: entry.dilated })
+    area = Math.max(area, entry.area)
+  }
+  if (variants.length > 0) {
+    return [{ piece, variants, area }]
+  }
+
+  const bounds = printBounds(piece)
+  const partCols = Math.max(1, Math.ceil(bounds.width / layout.width - 1e-9))
+  const partRows = Math.max(1, Math.ceil(bounds.height / layout.height - 1e-9))
+  const partWidth = bounds.width / partCols
+  const partHeight = bounds.height / partRows
+  const parts: PackUnit[] = []
+  for (let row = 0; row < partRows; row++) {
+    for (let col = 0; col < partCols; col++) {
+      const window = {
+        x: bounds.minX + col * partWidth,
+        y: bounds.minY + row * partHeight,
+        width: partWidth,
+        height: partHeight,
+        cols: partCols,
+        rows: partRows,
+        col,
+        row,
+      }
+      const mask = cropMask(
+        maskForPiece(piece, 0, cache).raw,
+        window.x,
+        window.y,
+        window.width,
+        window.height,
+      )
+      if (!mask) continue
+      parts.push({
+        piece,
+        variants: [{ angle: 0, mask }],
+        area: countBits(mask),
+        window,
+      })
+    }
+  }
+  return parts
+}
+
+function unitTile(
+  unit: PackUnit,
+  variant: PackVariant,
+  layout: PdfPageLayout,
+  cellX: number,
+  cellY: number,
 ): PatternPdfTile {
+  const mask = variant.mask
+  const left = layout.left + cellX * RASTER_MM
+  const top = layout.top + cellY * RASTER_MM
+  if (unit.window) {
+    const { window } = unit
+    return {
+      piece: unit.piece,
+      page: layout,
+      pageNumber: 0,
+      cols: window.cols,
+      rows: window.rows,
+      col: window.col,
+      row: window.row,
+      tileX: mask.minX,
+      tileY: mask.minY,
+      originX: left - mask.minX,
+      originY: top - mask.minY,
+      hasLeft: window.col > 0,
+      hasRight: window.col < window.cols - 1,
+      hasAbove: window.row > 0,
+      hasBelow: window.row < window.rows - 1,
+      split: true,
+      clip: {
+        left,
+        top,
+        width: mask.widthCells * RASTER_MM,
+        height: mask.heightCells * RASTER_MM,
+      },
+    }
+  }
   return {
-    piece,
-    page: page.layout,
+    piece: unit.piece,
+    page: layout,
     pageNumber: 0,
     cols: 1,
     rows: 1,
     col: 0,
     row: 0,
-    tileX: bounds.minX,
-    tileY: bounds.minY,
-    originX: page.layout.left + x - bounds.minX,
-    originY: page.layout.top + y - bounds.minY,
+    tileX: mask.minX,
+    tileY: mask.minY,
+    originX: left - mask.minX,
+    originY: top - mask.minY,
     hasLeft: false,
     hasRight: false,
     hasAbove: false,
     hasBelow: false,
+    angle: variant.angle,
   }
 }
 
+interface PlacedShape {
+  x: number
+  y: number
+  mask: RasterMask
+}
+
+/** How far apart contact candidates are taken along an edge, in cells. */
+const CONTACT_STRIDE = 4
+
+function highestBit(value: number): number {
+  return 31 - Math.clz32(value)
+}
+
+/**
+ * Candidate positions for the next piece. Besides the bounding box corners,
+ * sample the real outline: for each row of a placed shape, the cell just right
+ * of it, and for each column the cell just below it. That lets pieces nest
+ * into curved or slanted outlines instead of only around their bounding boxes.
+ */
+function candidateSpots(
+  placed: PlacedShape[],
+  cols: number,
+  rows: number,
+): { x: number; y: number }[] {
+  const seen = new Set<string>()
+  const spots: { x: number; y: number }[] = []
+  const push = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= cols || y >= rows) return
+    const key = `${x},${y}`
+    if (seen.has(key)) return
+    seen.add(key)
+    spots.push({ x, y })
+  }
+  push(0, 0)
+  for (const shape of placed) {
+    const { mask } = shape
+    push(shape.x + mask.widthCells, shape.y)
+    push(shape.x, shape.y + mask.heightCells)
+
+    for (let row = 0; row < mask.heightCells; row += CONTACT_STRIDE) {
+      for (let word = mask.words - 1; word >= 0; word--) {
+        const value = mask.bits[row * mask.words + word]
+        if (value === 0) continue
+        push(shape.x + word * 32 + highestBit(value) + 1, shape.y + row)
+        break
+      }
+    }
+
+    for (let col = 0; col < mask.widthCells; col += CONTACT_STRIDE) {
+      const word = col >>> 5
+      const bit = 1 << (col & 31)
+      for (let row = mask.heightCells - 1; row >= 0; row--) {
+        if (mask.bits[row * mask.words + word] & bit) {
+          push(shape.x + col, shape.y + row + 1)
+          break
+        }
+      }
+    }
+  }
+  spots.sort((a, b) => a.y - b.y || a.x - b.x)
+  return spots
+}
+
+function maskIntersects(
+  grid: Uint32Array,
+  gridWords: number,
+  mask: RasterMask,
+  x: number,
+  y: number,
+): boolean {
+  const wordShift = x >>> 5
+  const bitShift = x & 31
+  for (let row = 0; row < mask.heightCells; row++) {
+    const gridBase = (y + row) * gridWords
+    const maskBase = row * mask.words
+    for (let word = 0; word < mask.words; word++) {
+      const bits = mask.bits[maskBase + word]
+      if (bits === 0) continue
+      const index = gridBase + wordShift + word
+      const high = bitShift === 0 ? bits : bits << bitShift
+      if ((grid[index] & high) !== 0) return true
+      if (bitShift !== 0) {
+        const low = bits >>> (32 - bitShift)
+        if (low !== 0 && (grid[index + 1] & low) !== 0) return true
+      }
+    }
+  }
+  return false
+}
+
+function stampMask(
+  grid: Uint32Array,
+  gridWords: number,
+  mask: RasterMask,
+  x: number,
+  y: number,
+) {
+  const wordShift = x >>> 5
+  const bitShift = x & 31
+  for (let row = 0; row < mask.heightCells; row++) {
+    const gridBase = (y + row) * gridWords
+    const maskBase = row * mask.words
+    for (let word = 0; word < mask.words; word++) {
+      const bits = mask.bits[maskBase + word]
+      if (bits === 0) continue
+      const index = gridBase + wordShift + word
+      grid[index] |= bitShift === 0 ? bits : bits << bitShift
+      if (bitShift !== 0) grid[index + 1] |= bits >>> (32 - bitShift)
+    }
+  }
+}
+
+interface PackedSheet {
+  pages: PatternPdfTile[][]
+  usedCells: number
+}
+
+interface Envelope {
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+}
+
+/**
+ * Pack sheets by compactness: each piece goes wherever it grows the overall
+ * footprint least, so it can nest into a curved or slanted gap instead of
+ * always sliding to the lowest free row. Candidates are tried against every
+ * allowed angle, and a new sheet starts only when nothing fits.
+ */
+function packUnits(
+  units: PackUnit[],
+  layout: PdfPageLayout,
+): PackedSheet | null {
+  const cols = Math.floor(layout.width / RASTER_MM)
+  const rows = Math.floor(layout.height / RASTER_MM)
+  const gridWords = wordsFor(cols)
+  const ordered = [...units].sort(
+    (a, b) =>
+      b.area - a.area ||
+      a.piece.id.localeCompare(b.piece.id, undefined, { numeric: true }),
+  )
+
+  const pages: PatternPdfTile[][] = []
+  let tiles: PatternPdfTile[] = []
+  let placed: PlacedShape[] = []
+  let grid = new Uint32Array(rows * gridWords)
+  let envelope: Envelope | null = null
+  let usedCells = 0
+
+  const envelopeAreaWith = (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): number => {
+    if (!envelope) return width * height
+    const minX = Math.min(envelope.minX, x)
+    const minY = Math.min(envelope.minY, y)
+    const maxX = Math.max(envelope.maxX, x + width)
+    const maxY = Math.max(envelope.maxY, y + height)
+    return (maxX - minX) * (maxY - minY)
+  }
+
+  const findSpot = (
+    unit: PackUnit,
+    spots: { x: number; y: number }[],
+  ): { x: number; y: number; variant: PackVariant } | null => {
+    let best:
+      | { x: number; y: number; variant: PackVariant; score: number }
+      | null = null
+    for (const spot of spots) {
+      for (const variant of unit.variants) {
+        const mask = variant.mask
+        if (spot.x + mask.widthCells > cols) continue
+        if (spot.y + mask.heightCells > rows) continue
+        const bound = envelopeAreaWith(
+          spot.x,
+          spot.y,
+          mask.widthCells,
+          mask.heightCells,
+        )
+        if (best && bound >= best.score - 1e-9) continue
+        if (maskIntersects(grid, gridWords, mask, spot.x, spot.y)) continue
+        best = {
+          x: spot.x,
+          y: spot.y,
+          variant,
+          score: bound,
+        }
+      }
+    }
+    return best
+  }
+
+  for (const unit of ordered) {
+    let spot = findSpot(unit, candidateSpots(placed, cols, rows))
+    if (!spot && tiles.length > 0) {
+      pages.push(tiles)
+      tiles = []
+      placed = []
+      grid = new Uint32Array(rows * gridWords)
+      envelope = null
+      spot = findSpot(unit, [{ x: 0, y: 0 }])
+    }
+    if (!spot) return null
+
+    stampMask(grid, gridWords, spot.variant.mask, spot.x, spot.y)
+    placed.push({ x: spot.x, y: spot.y, mask: spot.variant.mask })
+    usedCells += countBits(spot.variant.mask)
+    tiles.push(unitTile(unit, spot.variant, layout, spot.x, spot.y))
+
+    const right = spot.x + spot.variant.mask.widthCells
+    const bottom = spot.y + spot.variant.mask.heightCells
+    envelope = envelope
+      ? {
+          minX: Math.min(envelope.minX, spot.x),
+          minY: Math.min(envelope.minY, spot.y),
+          maxX: Math.max(envelope.maxX, right),
+          maxY: Math.max(envelope.maxY, bottom),
+        }
+      : { minX: spot.x, minY: spot.y, maxX: right, maxY: bottom }
+  }
+
+  if (tiles.length > 0) pages.push(tiles)
+  return { pages, usedCells }
+}
+
+/**
+ * Pack a group of pieces onto A0/A1 sheets, trying both page orientations and
+ * keeping whichever needs fewer sheets (then wastes less space).
+ */
 function planPackedGroup(
   pieces: PatternPiece[],
   spec: PdfPageSpec,
   allowRotation: boolean,
-): { pages: PackedPage[]; oversized: PatternPiece[] } {
-  const layout = printableArea(spec, 'landscape')
-  const pages: PackedPage[] = []
-  let page = newPackedPage(layout)
-  const oversized: PatternPiece[] = []
-
-  const ordered = [...pieces].sort((a, b) => {
-    const ab = printBounds(a)
-    const bb = printBounds(b)
-    return Math.max(bb.width, bb.height) - Math.max(ab.width, ab.height)
-  })
-
-  for (const piece of ordered) {
-    const bounds = printBounds(piece)
-    const options = allowRotation
-      ? [
-          { width: bounds.width, height: bounds.height },
-          { width: bounds.height, height: bounds.width },
-        ]
-      : [{ width: bounds.width, height: bounds.height }]
-    const orientations = options.filter(
-      (option) =>
-        option.width <= layout.width && option.height <= layout.height,
+): PatternPdfTile[][] | null {
+  let best: PackedSheet | null = null
+  for (const orientation of ['landscape', 'portrait'] as const) {
+    const layout = printableArea(spec, orientation)
+    const cache = new Map<string, MaskCacheEntry>()
+    const units = pieces.flatMap((piece) =>
+      unitsForPiece(piece, layout, allowRotation, cache),
     )
-    if (orientations.length === 0) {
-      oversized.push(piece)
-      continue
+    if (units.length === 0) continue
+    const sheet = packUnits(units, layout)
+    if (!sheet) continue
+    if (
+      !best ||
+      sheet.pages.length < best.pages.length ||
+      (sheet.pages.length === best.pages.length &&
+        sheet.usedCells > best.usedCells)
+    ) {
+      best = sheet
     }
-
-    let placed = false
-    for (const shelf of page.shelves) {
-      for (const option of orientations) {
-        const x = shelf.right > 0 ? shelf.right + PACK_GAP_MM : 0
-        if (
-          option.height <= shelf.height + 1e-6 &&
-          x + option.width <= layout.width + 1e-6
-        ) {
-          page.tiles.push(packedTile(piece, bounds, page, x, shelf.y))
-          shelf.right = x + option.width
-          page.usedHeight = Math.max(
-            page.usedHeight,
-            shelf.y + shelf.height,
-          )
-          placed = true
-          break
-        }
-      }
-      if (placed) break
-    }
-
-    if (placed) continue
-
-    const chosen = orientations.reduce((a, b) =>
-      a.height <= b.height ? a : b,
-    )
-    let y = page.usedHeight + (page.shelves.length > 0 ? PACK_GAP_MM : 0)
-    if (y + chosen.height > layout.height + 1e-6) {
-      if (page.tiles.length > 0) pages.push(page)
-      page = newPackedPage(layout)
-      y = 0
-    }
-    const shelf = { y, height: chosen.height, right: chosen.width }
-    page.shelves.push(shelf)
-    page.tiles.push(packedTile(piece, bounds, page, 0, y))
-    page.usedHeight = y + chosen.height
   }
-
-  if (page.tiles.length > 0) pages.push(page)
-  return { pages, oversized }
+  return best ? best.pages : null
 }
 
 function planPackedPdf(
   document: PatternDocument,
   spec: PdfPageSpec,
   allowRotation: boolean,
+  separateByColor: boolean,
 ): PatternPdfPlan {
-  const groups = new Map<string, PatternPiece[]>()
-  for (const piece of document.pieces) {
-    const color = piece.color ?? '#6b7280'
-    const group = groups.get(color) ?? []
-    group.push(piece)
-    groups.set(color, group)
+  const groups: PatternPiece[][] = []
+  if (separateByColor) {
+    const byColor = new Map<string, PatternPiece[]>()
+    for (const piece of document.pieces) {
+      const color = piece.color ?? '#6b7280'
+      const group = byColor.get(color) ?? []
+      group.push(piece)
+      byColor.set(color, group)
+    }
+    groups.push(...byColor.values())
+  } else if (document.pieces.length > 0) {
+    // One shared pool, so every sheet fills up regardless of fabric colour.
+    groups.push(document.pieces)
   }
 
-  const pages: PackedPage[] = []
-  for (const pieces of groups.values()) {
-    const { pages: packed, oversized } = planPackedGroup(
-      pieces,
-      spec,
-      allowRotation,
-    )
+  const pages: PatternPdfTile[][] = []
+  for (const pieces of groups) {
+    const packed = planPackedGroup(pieces, spec, allowRotation)
+    if (!packed) return planTiledPdf(document, spec)
     pages.push(...packed)
-    for (const piece of oversized) {
-      for (const tile of tiledPieceTiles(piece, spec)) {
-        pages.push({
-          layout: tile.page,
-          shelves: [],
-          usedHeight: 0,
-          tiles: [tile],
-        })
-      }
-    }
   }
 
   const flatTiles: PatternPdfTile[] = []
-  const resultPages: PatternPdfPage[] = pages.map((page, index) => {
+  const resultPages: PatternPdfPage[] = pages.map((tiles, index) => {
     const pageNumber = index + 1
-    for (const tile of page.tiles) {
+    for (const tile of tiles) {
       tile.pageNumber = pageNumber
       flatTiles.push(tile)
     }
-    return { pageNumber, layout: page.layout, tiles: page.tiles }
+    return { pageNumber, layout: tiles[0].page, tiles }
   })
 
   return {
@@ -402,15 +917,53 @@ function planPackedPdf(
   }
 }
 
-/** Plan a print-ready PDF, tiling small sheets and packing A0/A1 sheets by colour. */
+/**
+ * Diagnostic helper: the outline mask of a placed tile, in page millimetres.
+ * Used by tests to prove that placed pieces never overlap.
+ */
+export function tileMask(tile: PatternPdfTile) {
+  const raw = rasterizePiece(tile.piece, tile.angle ?? 0)
+  let mask = raw
+  if (tile.split && tile.clip) {
+    const cropped = cropMask(
+      raw,
+      tile.tileX,
+      tile.tileY,
+      tile.clip.width,
+      tile.clip.height,
+    )
+    if (!cropped) {
+      return {
+        bits: new Uint32Array(1),
+        words: 1,
+        widthCells: 0,
+        heightCells: 0,
+        minX: 0,
+        minY: 0,
+      }
+    }
+    mask = cropped
+  }
+  return {
+    ...mask,
+    minX: tile.originX + mask.minX,
+    minY: tile.originY + mask.minY,
+  }
+}
+
+/**
+ * Plan a print-ready PDF. Small sheets are tiled; A0/A1 sheets pack as many
+ * pieces per page as fit, optionally keeping each page to a single colour.
+ */
 export function planPatternPdf(
   document: PatternDocument,
   pageSize: PdfPageSize,
   allowRotation = false,
+  separateByColor = false,
 ): PatternPdfPlan {
   const spec = PDF_PAGE_SPECS[pageSize]
   if (pageSize === 'a0' || pageSize === 'a1') {
-    return planPackedPdf(document, spec, allowRotation)
+    return planPackedPdf(document, spec, allowRotation, separateByColor)
   }
   return planTiledPdf(document, spec)
 }

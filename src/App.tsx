@@ -37,6 +37,10 @@ export default function App() {
   const reset = useProjectStore((s) => s.reset)
 
   const [view, setView] = useState<View>(() => viewFromHash())
+  const [mountedViews, setMountedViews] = useState(() => ({
+    pattern: view === 'pattern',
+    assembly: view === 'assembly',
+  }))
   const [hydrated, setHydrated] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -45,6 +49,28 @@ export default function App() {
     'design',
   )
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const scrollPositions = useRef<Record<View, number>>({
+    bag: 0,
+    pattern: 0,
+    assembly: 0,
+  })
+  const viewRef = useRef(view)
+  viewRef.current = view
+
+  const scrollElementFor = (target: View): HTMLElement | null => {
+    const selector =
+      target === 'pattern'
+        ? '.pattern-page'
+        : target === 'assembly'
+          ? '.assembly-page'
+          : '.workspace'
+    return document.querySelector<HTMLElement>(selector)
+  }
+
+  const saveScroll = (target: View) => {
+    const element = scrollElementFor(target)
+    if (element) scrollPositions.current[target] = element.scrollTop
+  }
 
   // Restore any saved project on first load.
   useEffect(() => {
@@ -73,7 +99,37 @@ export default function App() {
   }, [hydrate])
 
   useEffect(() => {
-    const onHashChange = () => setView(viewFromHash())
+    setMountedViews((mounted) => {
+      if (view === 'pattern' && !mounted.pattern) {
+        return { ...mounted, pattern: true }
+      }
+      if (view === 'assembly' && !mounted.assembly) {
+        return { ...mounted, assembly: true }
+      }
+      return mounted
+    })
+  }, [view])
+
+  useEffect(() => {
+    const element = scrollElementFor(view)
+    if (!element) return
+    const frame = window.requestAnimationFrame(() => {
+      element.scrollTop = scrollPositions.current[view]
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [view])
+
+  useEffect(() => {
+    const onHashChange = () => {
+      saveScroll(viewRef.current)
+      const next = viewFromHash()
+      if (next === 'pattern' || next === 'assembly') {
+        setMountedViews((m) =>
+          m[next] ? m : { ...m, [next]: true },
+        )
+      }
+      setView(next)
+    }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
@@ -119,21 +175,28 @@ export default function App() {
   }, [hydrated])
 
   const openPattern = () => {
+    saveScroll(view)
+    setMountedViews((m) => (m.pattern ? m : { ...m, pattern: true }))
     setView('pattern')
     window.location.hash = 'pattern'
   }
 
   const backToBag = () => {
+    saveScroll(view)
     setView('bag')
     window.location.hash = ''
   }
 
   const openAssembly = () => {
+    saveScroll(view)
+    setMountedViews((m) => (m.assembly ? m : { ...m, assembly: true }))
     setView('assembly')
     window.location.hash = 'assembly'
   }
 
   const backToPattern = () => {
+    saveScroll(view)
+    setMountedViews((m) => (m.pattern ? m : { ...m, pattern: true }))
     setView('pattern')
     window.location.hash = 'pattern'
   }
@@ -243,27 +306,29 @@ export default function App() {
       <header className="app-header">
         <div className="brand">
           <div>
-            <h1>Frame Bag Generator</h1>
+            <div className="brand-title">
+              <div className="unit-switch" role="group" aria-label="Measurement units">
+                <button
+                  type="button"
+                  className={units === 'metric' ? 'active' : ''}
+                  onClick={() => setUnits('metric')}
+                >
+                  mm
+                </button>
+                <button
+                  type="button"
+                  className={units === 'imperial' ? 'active' : ''}
+                  onClick={() => setUnits('imperial')}
+                >
+                  in
+                </button>
+              </div>
+              <h1>Frame Bag Generator</h1>
+            </div>
             <p>Design your own frame bag. Get a printable pattern and a customized assembly guide</p>
           </div>
         </div>
         <div className="header-actions">
-          <div className="unit-switch" role="group" aria-label="Measurement units">
-            <button
-              type="button"
-              className={units === 'metric' ? 'active' : ''}
-              onClick={() => setUnits('metric')}
-            >
-              mm
-            </button>
-            <button
-              type="button"
-              className={units === 'imperial' ? 'active' : ''}
-              onClick={() => setUnits('imperial')}
-            >
-              in
-            </button>
-          </div>
           {view === 'pattern' && (
             <>
               <button type="button" className="btn ghost" onClick={backToBag}>
@@ -333,11 +398,8 @@ export default function App() {
       {error && <div className="banner error">{error}</div>}
       {busy && <div className="banner">Loading image…</div>}
 
-      {view === 'pattern' ? (
-        <PatternPage onBack={backToBag} />
-      ) : view === 'assembly' ? (
-        <AssemblyPage onBack={backToPattern} />
-      ) : (
+      <div className="view-stack">
+        <div className="view-pane" hidden={view !== 'bag'}>
       <main className="workspace">
         <section
           className={`stage-wrap${dragOver ? ' drag-over' : ''}`}
@@ -396,7 +458,18 @@ export default function App() {
           </aside>
         )}
       </main>
-      )}
+        </div>
+        {mountedViews.pattern && (
+          <div className="view-pane" hidden={view !== 'pattern'}>
+            <PatternPage onBack={backToBag} active={view === 'pattern'} />
+          </div>
+        )}
+        {mountedViews.assembly && (
+          <div className="view-pane" hidden={view !== 'assembly'}>
+            <AssemblyPage onBack={backToPattern} />
+          </div>
+        )}
+      </div>
     </div>
   )
 }

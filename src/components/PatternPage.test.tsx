@@ -74,7 +74,7 @@ describe('PatternPage', () => {
     expect(screen.getByText(/Suggested cut length: 2080 mm/)).toBeTruthy()
     expect(screen.getByText(/different fabric; it acts as a lining/i)).toBeTruthy()
     expect(
-      screen.getByRole('heading', { name: 'Zipper end fabric' }),
+      screen.getByRole('heading', { name: /Zipper end fabric/ }),
     ).toBeTruthy()
     expect(screen.getByText('Foam padding')).toBeTruthy()
     expect(screen.queryByText('Inner perimeter strip')).toBeNull()
@@ -86,7 +86,6 @@ describe('PatternPage', () => {
     expect(screen.getAllByText(/Lace-on tabs/).length).toBeGreaterThan(0)
     expect(screen.getAllByText('V1').length).toBeGreaterThan(0)
     expect(screen.getAllByText('L1').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Mirrored').length).toBeGreaterThan(0)
 
     const svgLabels = Array.from(container.querySelectorAll('svg text')).map(
       (node) => node.textContent,
@@ -126,7 +125,14 @@ describe('PatternPage', () => {
 
     fireEvent.click(screen.getByLabelText('A1'))
     expect(screen.getByLabelText('Rotation optimization')).toBeTruthy()
-    expect(screen.getByText(/weave alignment/i)).toBeTruthy()
+    expect(
+      (screen.getByLabelText('Rotation optimization') as HTMLInputElement)
+        .checked,
+    ).toBe(true)
+    expect(screen.getByText(/ripstop/i)).toBeTruthy()
+    expect(
+      (screen.getByLabelText('Separate by colour') as HTMLInputElement).checked,
+    ).toBe(false)
 
     fireEvent.click(screen.getByLabelText('A0'))
     expect(screen.getByLabelText('Rotation optimization')).toBeTruthy()

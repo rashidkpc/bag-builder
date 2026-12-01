@@ -54,16 +54,16 @@ export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
         <div className="piece-title">
           <span className="piece-id">{piece.id}</span>
           <div>
-            <h3>{piece.name}</h3>
+            <h3>
+              {piece.name}
+              {piece.quantity > 1 && (
+                <span className="piece-qty">× {piece.quantity}</span>
+              )}
+            </h3>
             <div className="piece-badges">
               <span className="piece-group">{GROUP_LABELS[piece.group]}</span>
-              {piece.mirrored && <span className="piece-mirrored">Mirrored</span>}
             </div>
           </div>
-        </div>
-        <div className="piece-cut-qty">
-          Cut {piece.quantity}
-          <span>{piece.material}</span>
         </div>
       </header>
 

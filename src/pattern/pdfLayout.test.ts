@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest'
+import { EXAMPLE_PROJECT } from '../exampleProject'
 import type { BagFeature } from '../model'
 import type { Pt } from '../geometry/types'
 import type { PatternDocument, PatternPiece } from './types'
 import { buildPatternDocument } from './buildPattern'
 import {
   PRINTER_MARGIN_MM,
+  RASTER_MM,
   TILE_OVERLAP_MM,
   planPatternPdf,
   printableArea,
   PDF_PAGE_SPECS,
+  tileMask,
 } from './pdfLayout'
+import type { PatternPdfTile } from './pdfLayout'
 
 const square: Pt[] = [
   { x: 0, y: 0 },
@@ -97,6 +101,19 @@ function documentOf(pieces: PatternPiece[]): PatternDocument {
   }
 }
 
+function buildExample(): PatternDocument {
+  const result = buildPatternDocument({
+    polygon: EXAMPLE_PROJECT.polygon,
+    features: EXAMPLE_PROJECT.features,
+    calibration: EXAMPLE_PROJECT.calibration,
+    thicknessMm: EXAMPLE_PROJECT.thicknessMm,
+    velcroWidthMm: EXAMPLE_PROJECT.velcroWidthMm ?? 50.8,
+    mirrorSplitsToFarSide: false,
+  })
+  if (!result.ok) throw new Error(result.error)
+  return result.document
+}
+
 describe('PDF pattern layout', () => {
   it('uses a printer-safe margin and a header/footer inside the page', () => {
     const a4 = printableArea(PDF_PAGE_SPECS.a4)
@@ -118,9 +135,9 @@ describe('PDF pattern layout', () => {
     expect(letter.width).toBeCloseTo(195.9, 6)
   })
 
-  it('packs A0 and A1 sheets by colour', () => {
+  it('packs A0 and A1 sheets by colour only when asked to', () => {
     for (const size of ['a0', 'a1'] as const) {
-      const plan = planPatternPdf(build(), size)
+      const plan = planPatternPdf(build(), size, false, true)
       expect(plan.totalPages).toBeGreaterThan(0)
       expect(plan.pages).toHaveLength(plan.totalPages)
       for (const page of plan.pages) {
@@ -133,13 +150,188 @@ describe('PDF pattern layout', () => {
     }
   })
 
-  it('uses rotation optimization only when requested', () => {
+  it('packs pieces of different colours together by default', () => {
     const first = { ...pieceOfSize('first', 380, 280), color: '#000000' }
-    const second = { ...pieceOfSize('second', 280, 380), color: '#000000' }
+    const second = { ...pieceOfSize('second', 380, 280), color: '#ffffff' }
     const doc = documentOf([first, second])
 
-    expect(planPatternPdf(doc, 'a1', false).totalPages).toBe(2)
-    expect(planPatternPdf(doc, 'a1', true).totalPages).toBe(1)
+    const packed = planPatternPdf(doc, 'a1')
+    expect(packed.totalPages).toBe(1)
+    expect(
+      new Set(packed.pages[0].tiles.map((tile) => tile.piece.color)).size,
+    ).toBe(2)
+
+    const separated = planPatternPdf(doc, 'a1', false, true)
+    expect(separated.totalPages).toBe(2)
+    expect(
+      separated.pages.every(
+        (page) =>
+          new Set(page.tiles.map((tile) => tile.piece.color)).size === 1,
+      ),
+    ).toBe(true)
+  })
+
+  it('splits an oversized piece so its parts share one sheet', () => {
+    const strip = { ...pieceOfSize('S1', 2080, 120), color: '#000000' }
+    const plan = planPatternPdf(documentOf([strip]), 'a1')
+
+    expect(plan.totalPages).toBe(1)
+    const parts = plan.pages[0].tiles
+    expect(parts).toHaveLength(3)
+    expect(parts.every((tile) => tile.split && tile.clip)).toBe(true)
+    expect(parts.every((tile) => tile.piece.id === 'S1')).toBe(true)
+    const first = parts.find((tile) => tile.col === 0)!
+    const last = parts.find((tile) => tile.col === tile.cols - 1)!
+    expect(first.hasLeft).toBe(false)
+    expect(first.hasRight).toBe(true)
+    expect(last.hasLeft).toBe(true)
+    expect(last.hasRight).toBe(false)
+    expect(
+      parts.filter((tile) => tile.col > 0 && tile.col < tile.cols - 1),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ hasLeft: true, hasRight: true }),
+      ]),
+    )
+    // Every part is narrower than the sheet and no two overlap.
+    const cells = parts.map((tile) => tile.clip!)
+    for (const cell of cells) {
+      expect(cell.width).toBeLessThanOrEqual(
+        printableArea(PDF_PAGE_SPECS.a1, 'landscape').width + 1e-6,
+      )
+    }
+    for (let i = 0; i < cells.length; i++) {
+      for (let j = i + 1; j < cells.length; j++) {
+        const a = cells[i]
+        const b = cells[j]
+        const overlaps =
+          a.left < b.left + b.width &&
+          b.left < a.left + a.width &&
+          a.top < b.top + b.height &&
+          b.top < a.top + a.height
+        expect(overlaps).toBe(false)
+      }
+    }
+  })
+
+  it('never needs more sheets with rotation optimisation on', () => {
+    for (const size of ['a0', 'a1'] as const) {
+      const off = planPatternPdf(build(), size, false)
+      const on = planPatternPdf(build(), size, true)
+      expect(on.totalPages).toBeLessThanOrEqual(off.totalPages)
+    }
+  })
+
+  it('is deterministic', () => {
+    const first = planPatternPdf(build(), 'a1', true)
+    const second = planPatternPdf(build(), 'a1', true)
+    const describe = (plan: typeof first) =>
+      plan.pages.map((page) =>
+        page.tiles.map((tile) => [
+          tile.piece.id,
+          Math.round((tile.angle ?? 0) * 1000),
+          Math.round(tile.originX * 1000),
+          Math.round(tile.originY * 1000),
+        ]),
+      )
+    expect(describe(first)).toEqual(describe(second))
+  })
+
+  it('never packs one piece on top of another', () => {
+    const cellsOf = (tile: PatternPdfTile) => {
+      const mask = tileMask(tile)
+      const cells: string[] = []
+      for (let row = 0; row < mask.heightCells; row++) {
+        for (let cell = 0; cell < mask.widthCells; cell++) {
+          const bit = mask.bits[row * mask.words + (cell >>> 5)]
+          if (bit & (1 << (cell & 31))) {
+            cells.push(
+              `${Math.round(mask.minX / RASTER_MM) + cell},${
+                Math.round(mask.minY / RASTER_MM) + row
+              }`,
+            )
+          }
+        }
+      }
+      return cells
+    }
+
+    for (const document of [build(), buildExample()]) {
+      for (const size of ['a0', 'a1'] as const) {
+        for (const rotation of [false, true]) {
+          const plan = planPatternPdf(document, size, rotation)
+          for (const page of plan.pages) {
+            const taken = new Map<string, string>()
+            for (const tile of page.tiles) {
+              for (const cell of cellsOf(tile)) {
+                const other = taken.get(cell)
+                expect(
+                  other,
+                  `${tile.piece.id} overlaps ${other} on ${size} (rotation ${rotation})`,
+                ).toBeUndefined()
+                taken.set(cell, tile.piece.id)
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+
+  it('nests pieces into curved gaps instead of only around bounding boxes', () => {
+    const plan = planPatternPdf(buildExample(), 'a0', true)
+    expect(plan.totalPages).toBe(1)
+
+    const boxes = plan.tiles.map((tile) => {
+      const mask = tileMask(tile)
+      return {
+        id: tile.piece.id,
+        minX: mask.minX,
+        minY: mask.minY,
+        maxX: mask.minX + mask.widthCells * RASTER_MM,
+        maxY: mask.minY + mask.heightCells * RASTER_MM,
+      }
+    })
+    let overlapping = 0
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]
+        const b = boxes[j]
+        if (
+          a.minX < b.maxX &&
+          b.minX < a.maxX &&
+          a.minY < b.maxY &&
+          b.minY < a.maxY
+        ) {
+          overlapping++
+        }
+      }
+    }
+    // Curved panels interlock, so at least one pair of bounding boxes must
+    // overlap; otherwise the packer is still only using boxes.
+    expect(overlapping).toBeGreaterThan(0)
+  })
+
+  it('keeps every packed piece inside the printable area', () => {
+    for (const size of ['a0', 'a1'] as const) {
+      const plan = planPatternPdf(build(), size, true)
+      for (const tile of plan.tiles) {
+        const mask = tileMask(tile)
+        expect(mask.minX).toBeGreaterThanOrEqual(tile.page.left - 1e-6)
+        expect(mask.minY).toBeGreaterThanOrEqual(tile.page.top - 1e-6)
+        expect(mask.minX + mask.widthCells * RASTER_MM).toBeLessThanOrEqual(
+          tile.page.right + 1e-6,
+        )
+        expect(mask.minY + mask.heightCells * RASTER_MM).toBeLessThanOrEqual(
+          tile.page.bottom + 1e-6,
+        )
+      }
+    }
+  })
+
+  it('keeps pieces upright when rotation optimisation is off', () => {
+    const plan = planPatternPdf(build(), 'a1', false)
+    expect(plan.tiles.every((tile) => (tile.angle ?? 0) === 0)).toBe(true)
   })
 
   it('uses landscape automatically when it reduces the tile count', () => {

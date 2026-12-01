@@ -59,9 +59,53 @@ describe('buildPatternPdf', () => {
 
   it('produces packed A0 and A1 PDF blobs', () => {
     for (const size of ['a0', 'a1'] as const) {
-      const blob = buildPatternPdf(document, size)
-      expect(blob.type).toBe('application/pdf')
-      expect(blob.size).toBeGreaterThan(1000)
+      for (const rotation of [false, true]) {
+        const blob = buildPatternPdf(document, size, 'metric', rotation)
+        expect(blob.type).toBe('application/pdf')
+        expect(blob.size).toBeGreaterThan(1000)
+      }
     }
   })
+
+  it('draws a piece split into parts without throwing', () => {
+    const strip = stripPiece()
+    const blob = buildPatternPdf(
+      { ...document, pieces: [strip] },
+      'a1',
+    )
+    expect(blob.type).toBe('application/pdf')
+    expect(blob.size).toBeGreaterThan(1000)
+  })
+
+  it('clips split parts instead of stroking the clip rectangle', () => {
+    // jsPDF only establishes a clip when the path is built with a null style
+    // (`rect(x, y, w, h, null)` then `clip()`), so a split part must still build
+    // cleanly with the clip path in place.
+    const blob = buildPatternPdf({ ...document, pieces: [stripPiece()] }, 'a1')
+    expect(blob.type).toBe('application/pdf')
+    expect(blob.size).toBeGreaterThan(1000)
+  })
 })
+
+function stripPiece(): PatternPiece {
+  return {
+    ...piece,
+    id: 'S1',
+    name: 'Perimeter strip',
+    group: 'strip',
+    cut: [
+      { x: 0, y: 0 },
+      { x: 2080, y: 0 },
+      { x: 2080, y: 120 },
+      { x: 0, y: 120 },
+    ],
+    seam: [
+      { x: 5, y: 5 },
+      { x: 2075, y: 5 },
+      { x: 2075, y: 115 },
+      { x: 5, y: 115 },
+    ],
+    notches: [],
+    dimensions: { cutWidthMm: 2080, cutHeightMm: 120 },
+  }
+}

@@ -8,11 +8,11 @@ interface UnitStore {
 
 function initialUnits(): UnitSystem {
   try {
-    return localStorage.getItem(UNITS_STORAGE_KEY) === 'imperial'
-      ? 'imperial'
-      : 'metric'
+    return localStorage.getItem(UNITS_STORAGE_KEY) === 'metric'
+      ? 'metric'
+      : 'imperial'
   } catch {
-    return 'metric'
+    return 'imperial'
   }
 }
 

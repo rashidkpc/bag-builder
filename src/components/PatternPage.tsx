@@ -16,7 +16,13 @@ const GROUP_ORDER: PatternGroup[] = [
   'zipper',
 ]
 
-export function PatternPage({ onBack }: { onBack: () => void }) {
+export function PatternPage({
+  onBack,
+  active = true,
+}: {
+  onBack: () => void
+  active?: boolean
+}) {
   const result = usePatternDocument()
   const units = useUnits()
   const mirrorSplitsToFarSide = useProjectStore((s) => s.mirrorSplitsToFarSide)
@@ -33,7 +39,8 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
       feature.points.length >= 1,
   )
   const [pageSize, setPageSize] = useState<PdfPageSize>('a4')
-  const [rotationOptimization, setRotationOptimization] = useState(false)
+  const [rotationOptimization, setRotationOptimization] = useState(true)
+  const [separateByColor, setSeparateByColor] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
@@ -55,6 +62,10 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [exportOpen])
+
+  useEffect(() => {
+    if (!active) setExportOpen(false)
+  }, [active])
 
   useEffect(() => {
     if (!exportOpen) return
@@ -83,6 +94,7 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
         units,
         rotationOptimization &&
           (pageSize === 'a0' || pageSize === 'a1'),
+        separateByColor && (pageSize === 'a0' || pageSize === 'a1'),
       )
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
@@ -102,64 +114,123 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
     }
   }
 
+  const pageHeader = (
+    <header
+      className={`pattern-page-head${result.ok ? ' after-rule' : ''}`}
+    >
+      <div>
+        <h1>Pattern pieces</h1>
+        <p className="muted">
+          Flat pieces in {unitName(units)}, with the standard seam allowance included.
+        </p>
+      </div>
+      <div className="pattern-page-actions">
+        {hasSplits && (
+          <label className="pattern-toggle">
+            <input
+              type="checkbox"
+              checked={mirrorSplitsToFarSide}
+              onChange={(e) => setMirrorSplitsToFarSide(e.target.checked)}
+            />
+            Mirror splits to far side
+          </label>
+        )}
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => setExportOpen(true)}
+          disabled={!result.ok || exporting}
+          title="Choose a page size and download the pattern."
+        >
+          <svg
+            className="btn-icon"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              d="M8 1.5v7.6M4.8 6.2 8 9.4l3.2-3.2M2.5 11.2v2.1h11v-2.1"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          Pattern PDF
+        </button>
+      </div>
+    </header>
+  )
+
   return (
     <div className="pattern-page">
       <div className="pattern-page-inner">
-        <header className="pattern-page-head">
-          <div>
-            <h1>Pattern pieces</h1>
-            <p className="muted">
-              Flat pieces in {unitName(units)}, with the standard seam allowance included.
-            </p>
-          </div>
-          <div className="pattern-page-actions">
-            {hasSplits && (
-              <label className="pattern-toggle">
-                <input
-                  type="checkbox"
-                  checked={mirrorSplitsToFarSide}
-                  onChange={(e) => setMirrorSplitsToFarSide(e.target.checked)}
-                />
-                Mirror splits to far side
-              </label>
-            )}
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => setExportOpen(true)}
-              disabled={!result.ok || exporting}
-              title="Choose a page size and download the pattern."
-            >
-              <svg
-                className="btn-icon"
-                viewBox="0 0 16 16"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <path
-                  d="M8 1.5v7.6M4.8 6.2 8 9.4l3.2-3.2M2.5 11.2v2.1h11v-2.1"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              Pattern PDF
-            </button>
-          </div>
-        </header>
 
         {!result.ok ? (
-          <section className="pattern-empty panel">
-            <h2>Pattern pieces are not ready</h2>
-            <p>{result.error}</p>
-            <button type="button" className="btn primary" onClick={onBack}>
-              Back to the bag
-            </button>
-          </section>
+          <>
+            {pageHeader}
+            <section className="pattern-empty panel">
+              <h2>Pattern pieces are not ready</h2>
+              <p>{result.error}</p>
+              <button type="button" className="btn primary" onClick={onBack}>
+                Back to the bag
+              </button>
+            </section>
+          </>
         ) : (
           <>
+            <section className="pattern-bom panel">
+              <h2>Bill of materials</h2>
+              {result.document.bom.length === 0 ? (
+                <p className="muted">No purchased items for this bag.</p>
+              ) : (
+                <table className="bom-table">
+                  <thead>
+                    <tr>
+                      <th className="bom-item">Item</th>
+                      <th className="num">Qty</th>
+                      <th>Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.document.bom.map((item, index) => (
+                      <tr key={`${item.name}-${index}`}>
+                        <td className="bom-item">
+                          {item.color && (
+                            <span
+                              className="bom-swatch"
+                              style={{ background: item.color }}
+                              title={item.color}
+                            />
+                          )}
+                          {item.name}
+                        </td>
+                        <td className="num">{item.quantity}</td>
+                        <td>{item.detail}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {result.document.bom.some(
+                (item) => item.name === 'Fabric estimate',
+              ) && (
+                <p className="bom-note">
+                  Fabric amounts are estimates. They assume{' '}
+                  {formatLength(1524, units)}-wide fabric, allow pieces to be
+                  rotated, and leave about {formatLength(13, units)} between
+                  pieces. Actual use depends on grain direction and how you nest
+                  the pieces. If in doubt, cut the pattern pieces and arrange them
+                  on a table to get your own estimate. The perimeter strip
+                  estimate includes both outer and inner strips; if you use a
+                  different lining, treat that portion separately.
+                </p>
+              )}
+            </section>
+
+            {pageHeader}
+
             {!hasAttachment && (
               <p className="pattern-warning" role="status">
                 No attachment mechanism: add velcro straps or lace-on tabs from
@@ -229,55 +300,6 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
                 )
               })}
             </div>
-
-            <section className="pattern-bom panel">
-              <h2>Bill of materials</h2>
-              {result.document.bom.length === 0 ? (
-                <p className="muted">No purchased items for this bag.</p>
-              ) : (
-                <table className="bom-table">
-                  <thead>
-                    <tr>
-                      <th>Item</th>
-                      <th className="num">Qty</th>
-                      <th>Detail</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.document.bom.map((item, index) => (
-                      <tr key={`${item.name}-${index}`}>
-                        <td>
-                          {item.color && (
-                            <span
-                              className="bom-swatch"
-                              style={{ background: item.color }}
-                              title={item.color}
-                            />
-                          )}
-                          {item.name}
-                        </td>
-                        <td className="num">{item.quantity}</td>
-                        <td>{item.detail}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-              {result.document.bom.some(
-                (item) => item.name === 'Fabric estimate',
-              ) && (
-                <p className="bom-note">
-                  Fabric amounts are estimates. They assume{' '}
-                  {formatLength(1524, units)}-wide fabric, allow pieces to be
-                  rotated, and leave about {formatLength(13, units)} between
-                  pieces. Actual use depends on grain direction and how you nest
-                  the pieces. If in doubt, cut the pattern pieces and arrange them
-                  on a table to get your own estimate. The perimeter strip
-                  estimate includes both outer and inner strips; if you use a
-                  different lining, treat that portion separately.
-                </p>
-              )}
-            </section>
           </>
         )}
       </div>
@@ -285,22 +307,22 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
       {exportOpen &&
         createPortal(
           <div
-            className="modal-backdrop"
+            className="dialog-veil"
             onMouseDown={(event) => {
               if (event.target === event.currentTarget) setExportOpen(false)
             }}
           >
           <div
-            className="export-modal"
+            className="export-panel"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="export-modal-title"
+            aria-labelledby="export-panel-title"
           >
-            <div className="export-modal-head">
-              <h2 id="export-modal-title">Export pattern</h2>
+            <div className="export-panel-head">
+              <h2 id="export-panel-title">Export pattern</h2>
               <button
                 type="button"
-                className="modal-close"
+                className="dialog-close"
                 onClick={() => setExportOpen(false)}
                 aria-label="Close export dialog"
               >
@@ -332,20 +354,40 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
             </fieldset>
 
             {(pageSize === 'a0' || pageSize === 'a1') && (
-              <div className="export-rotation">
-                <label className="export-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={rotationOptimization}
-                    onChange={(e) => setRotationOptimization(e.target.checked)}
-                    aria-describedby="rotation-hint"
-                  />
-                  <span>Rotation optimization</span>
-                </label>
-                <p className="hint" id="rotation-hint">
-                  Improves packing efficiency at the cost of not maintaining
-                  weave alignment.
-                </p>
+              <div className="export-packing">
+                <div className="export-option">
+                  <label className="export-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={separateByColor}
+                      onChange={(e) => setSeparateByColor(e.target.checked)}
+                      aria-describedby="separate-color-hint"
+                    />
+                    <span>Separate by colour</span>
+                  </label>
+                  <p className="hint" id="separate-color-hint">
+                    Keeps each sheet to a single fabric colour. Leave it off to
+                    pack pieces from every colour together and use fewer sheets.
+                  </p>
+                </div>
+                <div className="export-option">
+                  <label className="export-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={rotationOptimization}
+                      onChange={(e) => setRotationOptimization(e.target.checked)}
+                      aria-describedby="rotation-hint"
+                    />
+                    <span>Rotation optimization</span>
+                  </label>
+                  <p className="hint" id="rotation-hint">
+                    Pieces may be printed at any angle to use the sheet more
+                    efficiently. Grain and weave direction are not preserved, so
+                    don't use this for ripstop or any fabric with a visible grid
+                    or directional weave unless you are happy for pieces to sit
+                    off-grain.
+                  </p>
+                </div>
               </div>
             )}
 
@@ -355,7 +397,7 @@ export function PatternPage({ onBack }: { onBack: () => void }) {
               </p>
             )}
 
-            <div className="export-modal-actions">
+            <div className="export-panel-actions">
               <button
                 type="button"
                 className="btn ghost"
