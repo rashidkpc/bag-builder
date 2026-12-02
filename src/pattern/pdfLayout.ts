@@ -727,6 +727,7 @@ function stampMask(
 interface PackedSheet {
   pages: PatternPdfTile[][]
   usedCells: number
+  bounds: { minX: number; minY: number; maxX: number; maxY: number }
 }
 
 interface Envelope {
@@ -745,6 +746,7 @@ interface Envelope {
 function packUnits(
   units: PackUnit[],
   layout: PdfPageLayout,
+  aspect?: number,
 ): PackedSheet | null {
   const cols = Math.floor(layout.width / RASTER_MM)
   const rows = Math.floor(layout.height / RASTER_MM)
@@ -768,12 +770,18 @@ function packUnits(
     width: number,
     height: number,
   ): number => {
-    if (!envelope) return width * height
+    if (!envelope) {
+      return aspect
+        ? enclosingAspectArea(width, height, aspect)
+        : width * height
+    }
     const minX = Math.min(envelope.minX, x)
     const minY = Math.min(envelope.minY, y)
     const maxX = Math.max(envelope.maxX, x + width)
     const maxY = Math.max(envelope.maxY, y + height)
-    return (maxX - minX) * (maxY - minY)
+    const w = maxX - minX
+    const h = maxY - minY
+    return aspect ? enclosingAspectArea(w, h, aspect) : w * h
   }
 
   const findSpot = (
@@ -837,7 +845,13 @@ function packUnits(
   }
 
   if (tiles.length > 0) pages.push(tiles)
-  return { pages, usedCells }
+  return { pages, usedCells, bounds: envelope ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 } }
+}
+
+/** Area of the smallest 16:9-style box that encloses a width x height footprint. */
+function enclosingAspectArea(width: number, height: number, aspect: number): number {
+  const w = Math.max(width, height * aspect)
+  return w * (w / aspect)
 }
 
 /**
@@ -915,6 +929,79 @@ function planPackedPdf(
     tiles: flatTiles,
     totalPages: resultPages.length,
   }
+}
+
+export interface FreeformLayoutPlan {
+  widthMm: number
+  heightMm: number
+  page: PdfPageLayout
+  tiles: PatternPdfTile[]
+}
+
+/**
+ * Pack the whole document into the smallest 16:9 canvas that fits every piece
+ * without splitting any of them. Used by the SVG export.
+ */
+export function planFreeformLayout(
+  document: PatternDocument,
+  allowRotation: boolean,
+): FreeformLayoutPlan | null {
+  if (document.pieces.length === 0) return null
+  const ratio = 16 / 9
+  const cache = new Map<string, MaskCacheEntry>()
+
+  let totalArea = 0
+  for (const piece of document.pieces) {
+    totalArea +=
+      countBits(maskForPiece(piece, 0, cache).raw) * RASTER_MM * RASTER_MM
+  }
+
+  let height = Math.max(40, Math.sqrt(totalArea / ratio) * 0.8)
+  let best: FreeformLayoutPlan | null = null
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const width = height * ratio
+    const page: PdfPageLayout = {
+      orientation: 'landscape',
+      pageWidthMm: width,
+      pageHeightMm: height,
+      left: 0,
+      top: 0,
+      width,
+      height,
+      right: width,
+      bottom: height,
+    }
+    const units = document.pieces.flatMap((piece) =>
+      unitsForPiece(piece, page, allowRotation, cache),
+    )
+    const split = units.some((unit) => unit.window !== undefined)
+    if (units.length > 0 && !split) {
+      const sheet = packUnits(units, page, ratio)
+      if (sheet && sheet.pages.length === 1) {
+        const contentWidth = sheet.bounds.maxX * RASTER_MM
+        const contentHeight = sheet.bounds.maxY * RASTER_MM
+        const needed = Math.max(contentHeight, contentWidth / ratio)
+        if (!best || needed < best.heightMm - 0.5) {
+          best = {
+            widthMm: needed * ratio,
+            heightMm: needed,
+            page,
+            tiles: sheet.pages[0],
+          }
+        }
+        if (needed < height * 0.98) {
+          // The packed cluster is smaller than the trial canvas; retry with a
+          // canvas that just encloses it.
+          height = needed
+          continue
+        }
+        break
+      }
+    }
+    if (best) break
+    height *= 1.05
+  }
+  return best
 }
 
 /**

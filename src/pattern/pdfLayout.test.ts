@@ -13,7 +13,6 @@ import {
   PDF_PAGE_SPECS,
   tileMask,
 } from './pdfLayout'
-import type { PatternPdfTile } from './pdfLayout'
 
 const square: Pt[] = [
   { x: 0, y: 0 },
@@ -238,22 +237,33 @@ describe('PDF pattern layout', () => {
   })
 
   it('never packs one piece on top of another', () => {
-    const cellsOf = (tile: PatternPdfTile) => {
-      const mask = tileMask(tile)
-      const cells: string[] = []
-      for (let row = 0; row < mask.heightCells; row++) {
-        for (let cell = 0; cell < mask.widthCells; cell++) {
-          const bit = mask.bits[row * mask.words + (cell >>> 5)]
-          if (bit & (1 << (cell & 31))) {
-            cells.push(
-              `${Math.round(mask.minX / RASTER_MM) + cell},${
-                Math.round(mask.minY / RASTER_MM) + row
-              }`,
-            )
+    const masksOverlap = (
+      a: ReturnType<typeof tileMask>,
+      b: ReturnType<typeof tileMask>,
+    ): boolean => {
+      const ax = Math.round(a.minX / RASTER_MM)
+      const ay = Math.round(a.minY / RASTER_MM)
+      const bx = Math.round(b.minX / RASTER_MM)
+      const by = Math.round(b.minY / RASTER_MM)
+      const x0 = Math.max(ax, bx)
+      const x1 = Math.min(ax + a.widthCells, bx + b.widthCells)
+      const y0 = Math.max(ay, by)
+      const y1 = Math.min(ay + a.heightCells, by + b.heightCells)
+      if (x0 >= x1 || y0 >= y1) return false
+
+      for (let y = y0; y < y1; y++) {
+        const aRow = (y - ay) * a.words
+        const bRow = (y - by) * b.words
+        for (let x = x0; x < x1; x++) {
+          const aCell = x - ax
+          if (!(a.bits[aRow + (aCell >>> 5)] & (1 << (aCell & 31)))) continue
+          const bCell = x - bx
+          if (b.bits[bRow + (bCell >>> 5)] & (1 << (bCell & 31))) {
+            return true
           }
         }
       }
-      return cells
+      return false
     }
 
     for (const document of [build(), buildExample()]) {
@@ -261,15 +271,16 @@ describe('PDF pattern layout', () => {
         for (const rotation of [false, true]) {
           const plan = planPatternPdf(document, size, rotation)
           for (const page of plan.pages) {
-            const taken = new Map<string, string>()
-            for (const tile of page.tiles) {
-              for (const cell of cellsOf(tile)) {
-                const other = taken.get(cell)
+            const masks = page.tiles.map((tile) => ({
+              id: tile.piece.id,
+              mask: tileMask(tile),
+            }))
+            for (let i = 0; i < masks.length; i++) {
+              for (let j = i + 1; j < masks.length; j++) {
                 expect(
-                  other,
-                  `${tile.piece.id} overlaps ${other} on ${size} (rotation ${rotation})`,
-                ).toBeUndefined()
-                taken.set(cell, tile.piece.id)
+                  masksOverlap(masks[i].mask, masks[j].mask),
+                  `${masks[i].id} overlaps ${masks[j].id} on ${size} (rotation ${rotation})`,
+                ).toBe(false)
               }
             }
           }

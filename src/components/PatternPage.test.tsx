@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { PatternPage } from './PatternPage'
 import { useProjectStore } from '../store/project'
 
@@ -109,6 +109,28 @@ describe('PatternPage', () => {
     render(<PatternPage onBack={() => {}} />)
 
     expect(screen.queryByLabelText('Mirror splits to far side')).toBeNull()
+  })
+
+  it('offers an SVG export with an annotations toggle', () => {
+    render(<PatternPage onBack={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pattern PDF' }))
+    const dialog = screen.getByRole('dialog', { name: 'Export pattern' })
+    fireEvent.click(within(dialog).getByLabelText('SVG'))
+
+    expect(within(dialog).queryByLabelText('A4')).toBeNull()
+    expect(within(dialog).queryByLabelText('Separate by colour')).toBeNull()
+    const annotations = within(dialog).getByLabelText(
+      'Annotations',
+    ) as HTMLInputElement
+    expect(annotations.checked).toBe(true)
+    expect(
+      within(dialog).getByRole('button', { name: 'Pattern SVG' }),
+    ).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByLabelText('PDF'))
+    expect(within(dialog).getByLabelText('A4')).toBeTruthy()
+    expect(within(dialog).queryByLabelText('Annotations')).toBeNull()
   })
 
   it('opens the export modal and shows rotation optimization for A0/A1', () => {

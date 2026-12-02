@@ -39,6 +39,8 @@ export function PatternPage({
       feature.points.length >= 1,
   )
   const [pageSize, setPageSize] = useState<PdfPageSize>('a4')
+  const [format, setFormat] = useState<'pdf' | 'svg'>('pdf')
+  const [svgAnnotate, setSvgAnnotate] = useState(true)
   const [rotationOptimization, setRotationOptimization] = useState(true)
   const [separateByColor, setSeparateByColor] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
@@ -81,6 +83,43 @@ export function PatternPage({
       alive = false
     }
   }, [exportOpen])
+
+  const handleDownload = () => {
+    if (format === 'svg') {
+      void handleDownloadSvg()
+      return
+    }
+    handleDownloadPdf()
+  }
+
+  const handleDownloadSvg = async () => {
+    if (!result.ok || exporting) return
+    setExporting(true)
+    setExportError(null)
+    try {
+      const { buildPatternSvg } = await import('../pattern/patternSvg')
+      const svg = buildPatternSvg(result.document, {
+        annotate: svgAnnotate,
+        allowRotation: rotationOptimization,
+      })
+      const blob = new Blob([svg], { type: 'image/svg+xml' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'frame-bag-pattern.svg'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setExportOpen(false)
+    } catch (error) {
+      setExportError(
+        error instanceof Error ? error.message : 'Could not generate the SVG.',
+      )
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const handleDownloadPdf = () => {
     if (!result.ok || exporting || !pdfModule) return
@@ -331,21 +370,24 @@ export function PatternPage({
             </div>
 
             <fieldset className="export-size-fieldset">
-              <legend>Page size</legend>
+              <legend>Format</legend>
               <div className="export-size-options">
-                {exportSizes.map((option) => (
+                {[
+                  { id: 'pdf', label: 'PDF' },
+                  { id: 'svg', label: 'SVG' },
+                ].map((option) => (
                   <label
                     key={option.id}
                     className={`export-size-option${
-                      pageSize === option.id ? ' is-selected' : ''
+                      format === option.id ? ' is-selected' : ''
                     }`}
                   >
                     <input
                       type="radio"
-                      name="export-size"
+                      name="export-format"
                       value={option.id}
-                      checked={pageSize === option.id}
-                      onChange={() => setPageSize(option.id)}
+                      checked={format === option.id}
+                      onChange={() => setFormat(option.id as 'pdf' | 'svg')}
                     />
                     <span>{option.label}</span>
                   </label>
@@ -353,7 +395,32 @@ export function PatternPage({
               </div>
             </fieldset>
 
-            {(pageSize === 'a0' || pageSize === 'a1') && (
+            {format === 'pdf' && (
+              <fieldset className="export-size-fieldset">
+                <legend>Page size</legend>
+                <div className="export-size-options">
+                  {exportSizes.map((option) => (
+                    <label
+                      key={option.id}
+                      className={`export-size-option${
+                        pageSize === option.id ? ' is-selected' : ''
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="export-size"
+                        value={option.id}
+                        checked={pageSize === option.id}
+                        onChange={() => setPageSize(option.id)}
+                      />
+                      <span>{option.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+
+            {format === 'pdf' && (pageSize === 'a0' || pageSize === 'a1') && (
               <div className="export-packing">
                 <div className="export-option">
                   <label className="export-checkbox">
@@ -391,6 +458,43 @@ export function PatternPage({
               </div>
             )}
 
+            {format === 'svg' && (
+              <div className="export-packing">
+                <div className="export-option">
+                  <label className="export-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={svgAnnotate}
+                      onChange={(e) => setSvgAnnotate(e.target.checked)}
+                      aria-describedby="svg-annotate-hint"
+                    />
+                    <span>Annotations</span>
+                  </label>
+                  <p className="hint" id="svg-annotate-hint">
+                    Include piece ids, notch and hardware labels and the seam
+                    line. Turn it off for clean cut outlines only; the outline
+                    already includes the seam allowance.
+                  </p>
+                </div>
+                <div className="export-option">
+                  <label className="export-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={rotationOptimization}
+                      onChange={(e) => setRotationOptimization(e.target.checked)}
+                      aria-describedby="svg-rotation-hint"
+                    />
+                    <span>Rotation optimization</span>
+                  </label>
+                  <p className="hint" id="svg-rotation-hint">
+                    Lets pieces turn to fit a smaller canvas. Grain and weave
+                    direction are not preserved, so don't use this for ripstop or
+                    any fabric with a visible grid or directional weave.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {exportError && (
               <p className="pattern-export-error" role="alert">
                 {exportError}
@@ -408,14 +512,16 @@ export function PatternPage({
               <button
                 type="button"
                 className="btn primary"
-                onClick={() => handleDownloadPdf()}
-                disabled={exporting || !pdfModule}
+                onClick={handleDownload}
+                disabled={exporting || (format === 'pdf' && !pdfModule)}
               >
                 {exporting
                   ? 'Preparing…'
-                  : pdfModule
-                    ? 'Pattern PDF'
-                    : 'Loading…'}
+                  : format === 'svg'
+                    ? 'Pattern SVG'
+                    : pdfModule
+                      ? 'Pattern PDF'
+                      : 'Loading…'}
               </button>
             </div>
           </div>
