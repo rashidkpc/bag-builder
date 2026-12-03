@@ -2,6 +2,7 @@ import { SEAM_ALLOWANCE_MM } from '../model'
 import type { Pt } from '../geometry/types'
 import type { PatternDocument } from './types'
 import { planFreeformLayout, type PatternPdfTile } from './pdfLayout'
+import { projectionLineWeights, type LineWeights } from './lineWeights'
 
 export interface PatternSvgOptions {
   /** Draw notch labels, placement marks, piece ids and the seam line. */
@@ -102,24 +103,28 @@ function pieceLabelAt(tile: PatternPdfTile): Pt {
   return centroid(points)
 }
 
-function drawPiece(tile: PatternPdfTile, annotate: boolean): PieceDrawing {
+function drawPiece(
+  tile: PatternPdfTile,
+  annotate: boolean,
+  weights: LineWeights,
+): PieceDrawing {
   const { piece } = tile
   const out: string[] = []
   const labels: SvgLabel[] = []
 
   out.push(
-    `<path d="${polygonPath(piece.cut)}" fill="none" stroke="${CUT_COLOR}" stroke-width="0.35" stroke-linejoin="round"/>`,
+    `<path d="${polygonPath(piece.cut)}" fill="none" stroke="${CUT_COLOR}" stroke-width="${weights.cut}" stroke-linejoin="round"/>`,
   )
 
   if (!annotate) return { paths: out.join(''), labels }
 
   out.push(
-    `<path d="${polygonPath(piece.seam)}" fill="none" stroke="${SEAM_COLOR}" stroke-width="0.2" stroke-dasharray="1.2 1.2"/>`,
+    `<path d="${polygonPath(piece.seam)}" fill="none" stroke="${SEAM_COLOR}" stroke-width="${weights.seam}" stroke-dasharray="1.2 1.2"/>`,
   )
 
   for (const seam of piece.specialSeams) {
     out.push(
-      `<path d="${linePath(seam.a, seam.b)}" fill="none" stroke="${SEAM_COLOR}" stroke-width="0.2" stroke-dasharray="1.2 1.2"/>`,
+      `<path d="${linePath(seam.a, seam.b)}" fill="none" stroke="${SEAM_COLOR}" stroke-width="${weights.seam}" stroke-dasharray="1.2 1.2"/>`,
     )
   }
 
@@ -136,12 +141,12 @@ function drawPiece(tile: PatternPdfTile, annotate: boolean): PieceDrawing {
       const spread = 2
       const perpendicular = { x: -direction.y, y: direction.x }
       out.push(
-        `<path d="${linePath({ x: end.x + perpendicular.x * spread, y: end.y + perpendicular.y * spread }, notch.point)}" fill="none" stroke="${CUT_COLOR}" stroke-width="0.22"/>`,
-        `<path d="${linePath({ x: end.x - perpendicular.x * spread, y: end.y - perpendicular.y * spread }, notch.point)}" fill="none" stroke="${CUT_COLOR}" stroke-width="0.22"/>`,
+        `<path d="${linePath({ x: end.x + perpendicular.x * spread, y: end.y + perpendicular.y * spread }, notch.point)}" fill="none" stroke="${CUT_COLOR}" stroke-width="${weights.notch}"/>`,
+        `<path d="${linePath({ x: end.x - perpendicular.x * spread, y: end.y - perpendicular.y * spread }, notch.point)}" fill="none" stroke="${CUT_COLOR}" stroke-width="${weights.notch}"/>`,
       )
     } else {
       out.push(
-        `<path d="${linePath(notch.point, end)}" fill="none" stroke="${CUT_COLOR}" stroke-width="0.22"/>`,
+        `<path d="${linePath(notch.point, end)}" fill="none" stroke="${CUT_COLOR}" stroke-width="${weights.notch}"/>`,
       )
     }
     labels.push({
@@ -161,8 +166,8 @@ function drawPiece(tile: PatternPdfTile, annotate: boolean): PieceDrawing {
       y: placement.point.y + placement.normal.y * SEAM_ALLOWANCE_MM,
     }
     out.push(
-      `<path d="${linePath(outer, placement.point)}" fill="none" stroke="${ANNOTATION_COLOR}" stroke-width="0.2" stroke-dasharray="1 1.2"/>`,
-      `<circle cx="${n(placement.point.x)}" cy="${n(placement.point.y)}" r="1" fill="none" stroke="${ANNOTATION_COLOR}" stroke-width="0.2"/>`,
+      `<path d="${linePath(outer, placement.point)}" fill="none" stroke="${ANNOTATION_COLOR}" stroke-width="${weights.mark}" stroke-dasharray="1 1.2"/>`,
+      `<circle cx="${n(placement.point.x)}" cy="${n(placement.point.y)}" r="1" fill="none" stroke="${ANNOTATION_COLOR}" stroke-width="${weights.mark}"/>`,
     )
     labels.push({
       value: placement.id,
@@ -205,11 +210,12 @@ export function buildPatternSvg(
 
   const defs: string[] = []
   const groups: string[] = []
+  const weights = projectionLineWeights(plan.widthMm)
   let clipIndex = 0
 
   for (const tile of plan.tiles) {
     const degrees = ((tile.angle ?? 0) * 180) / Math.PI
-    const drawing = drawPiece(tile, options.annotate)
+    const drawing = drawPiece(tile, options.annotate, weights)
     const transformed = `<g transform="translate(${n(tile.originX)} ${n(
       tile.originY,
     )}) rotate(${n(degrees)})">${drawing.paths}</g>`

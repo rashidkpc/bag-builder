@@ -46,7 +46,7 @@ describe('TraceStage colour editing', () => {
         { x: 90, y: 90 },
         { x: 10, y: 90 },
       ],
-      calibration: { edge: 0, lengthMm: 500 },
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       editingTarget: null,
     })
   })
@@ -71,6 +71,17 @@ describe('TraceStage colour editing', () => {
     expect(screen.getByLabelText('Colour for Side panel')).toBeTruthy()
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByLabelText('Colour for Side panel')).toBeNull()
+  })
+
+  it('shows the reference line only while it is being edited', () => {
+    render(<TraceStage />)
+    expect(screen.queryByText(/Reference line · 500 mm/)).toBeNull()
+
+    act(() => {
+      useProjectStore.getState().startEditReference()
+    })
+
+    expect(screen.getByText(/Reference line · 500 mm/)).toBeTruthy()
   })
 
   it('switches to design while editing a feature and restores simulate afterward', () => {
@@ -126,5 +137,130 @@ describe('TraceStage colour editing', () => {
     expect(
       screen.getByRole('button', { name: 'Simulate' }).className,
     ).toContain('active')
+  })
+})
+
+describe('TraceStage top tube zipper', () => {
+  afterEach(() => cleanup())
+
+  beforeEach(() => {
+    useProjectStore.getState().reset()
+    act(() => {
+      useProjectStore.getState().chooseBagType('top-tube')
+    })
+    useProjectStore.setState({
+      image: { src: 'photo.png', width: 100, height: 100 },
+      polygon: [
+        { x: 10, y: 10 },
+        { x: 90, y: 10 },
+        { x: 90, y: 90 },
+        { x: 10, y: 90 },
+      ],
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
+      features: [
+        {
+          id: 'perimeter-zip',
+          kind: 'perimeter-zipper',
+          points: [
+            { x: 10, y: 10 },
+            { x: 90, y: 10 },
+          ],
+          widthMm: 33.3,
+        },
+      ],
+      editingTarget: { kind: 'feature', id: 'perimeter-zip' },
+    })
+  })
+
+  it('draws the zipper on the top panel with draggable ends', () => {
+    const { container } = render(<TraceStage />)
+
+    expect(screen.getByText(/zipper · /)).toBeTruthy()
+    const titles = Array.from(container.querySelectorAll('title')).map(
+      (title) => title.textContent,
+    )
+    expect(
+      titles.filter((title) => title === 'Drag to change the zipper end'),
+    ).toHaveLength(2)
+  })
+
+  it('extends the zipper over more than one continuous edge', () => {
+    const { container } = render(<TraceStage />)
+    const handles = Array.from(container.querySelectorAll('title'))
+      .filter((title) => title.textContent === 'Drag to change the zipper end')
+      .map((title) => title.parentElement as unknown as SVGCircleElement)
+    expect(handles).toHaveLength(2)
+
+    const svg = container.querySelector('svg.stage-svg')!
+    fireEvent.pointerDown(handles[1], {
+      button: 0,
+      pointerId: 1,
+      clientX: 512,
+      clientY: 48,
+    })
+    fireEvent.pointerMove(svg, {
+      pointerId: 1,
+      clientX: 512,
+      clientY: 432,
+    })
+    fireEvent.pointerUp(svg, { pointerId: 1, clientX: 512, clientY: 432 })
+
+    expect(useProjectStore.getState().features[0].points).toEqual([
+      { x: 10, y: 10 },
+      { x: 90, y: 90 },
+    ])
+  })
+})
+
+describe('TraceStage top tube zipper garage placement', () => {
+  afterEach(() => cleanup())
+
+  beforeEach(() => {
+    useProjectStore.getState().reset()
+    act(() => {
+      useProjectStore.getState().chooseBagType('top-tube')
+    })
+    useProjectStore.setState({
+      image: { src: 'photo.png', width: 100, height: 100 },
+      polygon: [
+        { x: 10, y: 10 },
+        { x: 90, y: 10 },
+        { x: 90, y: 90 },
+        { x: 10, y: 90 },
+      ],
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
+      features: [
+        {
+          id: 'perimeter-zip',
+          kind: 'perimeter-zipper',
+          points: [
+            { x: 10, y: 10 },
+            { x: 90, y: 10 },
+          ],
+          widthMm: 33.3,
+        },
+      ],
+      pendingFeature: { kind: 'perimeter-zipper-garage', points: [] },
+      editingTarget: null,
+    })
+  })
+
+  it('places the garage at the clicked zipper end', () => {
+    const { container } = render(<TraceStage />)
+    const svg = container.querySelector('svg.stage-svg')!
+
+    expect(screen.getByText(/Click the start or end of the zipper/)).toBeTruthy()
+    fireEvent.pointerDown(svg, {
+      button: 0,
+      pointerId: 1,
+      clientX: 512,
+      clientY: 48,
+    })
+
+    const garage = useProjectStore
+      .getState()
+      .features.find((feature) => feature.kind === 'perimeter-zipper-garage')!
+    expect(garage.garageEnd).toBe('end')
+    expect(garage.garageLengthMm).toBe(40)
   })
 })

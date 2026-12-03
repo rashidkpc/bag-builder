@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useProjectStore } from './store/project'
 import { useUnitStore } from './store/units'
-import { measurementsMatch } from './model'
+import { FEATURE_LABELS } from './featureLabels'
+import { bagTypeDefinition } from './bagTypes'
+import { measurementsMatch, referenceLineComplete } from './model'
+import type { BagType, FeatureKind } from './model'
 import { clearStorage, loadImage, loadProject, saveImage, saveProject } from './lib/persist'
 import { loadImageFile } from './lib/image'
 import {
@@ -13,7 +16,24 @@ import { TraceStage } from './components/TraceStage'
 import { FeaturesPanel } from './components/FeaturesPanel'
 import { PatternPage } from './components/PatternPage'
 import { AssemblyPage } from './components/AssemblyPage'
+import { BagTypeIntro } from './components/BagTypeIntro'
 import './App.css'
+
+/** A required feature is present and has the anchors its pattern needs. */
+function requiredFeatureSatisfied(
+  kind: FeatureKind,
+  features: { kind: FeatureKind; points: unknown[] }[],
+): boolean {
+  const feature = features.find((item) => item.kind === kind)
+  if (!feature) return false
+  if (kind === 'hydration-port') return feature.points.length >= 1
+  if (kind === 'perimeter-zipper') return feature.points.length >= 2
+  return true
+}
+
+function requiredFeatureName(kind: FeatureKind): string {
+  return FEATURE_LABELS[kind].toLowerCase()
+}
 
 type View = 'bag' | 'pattern' | 'assembly'
 
@@ -24,9 +44,11 @@ function viewFromHash(): View {
 }
 
 export default function App() {
+  const bagType = useProjectStore((s) => s.bagType)
+  const chooseBagType = useProjectStore((s) => s.chooseBagType)
   const image = useProjectStore((s) => s.image)
   const polygon = useProjectStore((s) => s.polygon)
-  const calibration = useProjectStore((s) => s.calibration)
+  const referenceLine = useProjectStore((s) => s.referenceLine)
   const thicknessMm = useProjectStore((s) => s.thicknessMm)
   const confirmedMeasurements = useProjectStore((s) => s.confirmedMeasurements)
   const features = useProjectStore((s) => s.features)
@@ -48,6 +70,9 @@ export default function App() {
   const [stageStartMode, setStageStartMode] = useState<'design' | 'simulate'>(
     'design',
   )
+  const activeBagType: BagType = bagType ?? 'frame'
+  const bagTypeDef = bagTypeDefinition(activeBagType)
+  const showIntro = bagType == null && image == null && polygon.length === 0
   const fileRef = useRef<HTMLInputElement | null>(null)
   const scrollPositions = useRef<Record<View, number>>({
     bag: 0,
@@ -80,8 +105,9 @@ export default function App() {
       if (!alive) return
       if (project || img) {
         hydrate({
+          bagType: project?.bagType ?? 'frame',
           polygon: project?.polygon,
-          calibration: project?.calibration,
+          referenceLine: project?.referenceLine,
           thicknessMm: project?.thicknessMm,
           features: project?.features,
           velcroWidthMm: project?.velcroWidthMm,
@@ -140,8 +166,9 @@ export default function App() {
     let timer: number | undefined
     const unsubscribe = useProjectStore.subscribe((state, prev) => {
       if (
+        state.bagType !== prev.bagType ||
         state.polygon !== prev.polygon ||
-        state.calibration !== prev.calibration ||
+        state.referenceLine !== prev.referenceLine ||
         state.thicknessMm !== prev.thicknessMm ||
         state.features !== prev.features ||
         state.velcroWidthMm !== prev.velcroWidthMm ||
@@ -152,9 +179,11 @@ export default function App() {
         if (timer) window.clearTimeout(timer)
         timer = window.setTimeout(() => {
           const s = useProjectStore.getState()
+          if (s.bagType == null) return
           saveProject({
+            bagType: s.bagType,
             polygon: s.polygon,
-            calibration: s.calibration,
+            referenceLine: s.referenceLine,
             thicknessMm: s.thicknessMm,
             features: s.features,
             velcroWidthMm: s.velcroWidthMm,
@@ -222,10 +251,18 @@ export default function App() {
   }
 
   const handleReset = async () => {
-    if (!window.confirm('Start over? This clears the photo and the outlined bag.')) return
+    if (
+      !window.confirm(
+        'Start over? This clears the photo and the outlined bag and returns to the bag type chooser.',
+      )
+    ) {
+      return
+    }
     setStageStartMode('design')
     reset()
-    backToBag()
+    setMountedViews({ pattern: false, assembly: false })
+    setView('bag')
+    window.location.hash = ''
     await clearStorage()
   }
 
@@ -249,8 +286,9 @@ export default function App() {
       )
       setStageStartMode('simulate')
       hydrate({
+        bagType: 'frame',
         polygon: example.polygon,
-        calibration: example.calibration,
+        referenceLine: example.referenceLine,
         thicknessMm: example.thicknessMm,
         features: example.features,
         velcroWidthMm: example.velcroWidthMm,
@@ -273,33 +311,39 @@ export default function App() {
 
   const measurementsConfirmed = measurementsMatch(
     confirmedMeasurements,
-    calibration,
+    referenceLine,
     thicknessMm,
   )
-  const missingRequiredFeatures: string[] = []
-  if (!features.some((feature) => feature.kind === 'zipper')) {
-    missingRequiredFeatures.push('zipper')
-  }
-  if (
-    !features.some(
-      (feature) => feature.kind === 'hydration-port' && feature.points.length >= 1,
-    )
-  ) {
-    missingRequiredFeatures.push('hydration port')
-  }
+  const missingRequiredFeatures = bagTypeDef.requiredFeatureKinds.filter(
+    (kind) => !requiredFeatureSatisfied(kind, features),
+  )
   const requiredFeatureHint =
     missingRequiredFeatures.length > 0
       ? `Add ${missingRequiredFeatures
-          .map((item) => `a ${item}`)
+          .map((kind) => `a ${requiredFeatureName(kind)}`)
           .join(' and ')} before generating the pattern.`
       : undefined
   const canOpenPattern =
     polygon.length >= 3 &&
-    calibration != null &&
+    referenceLineComplete(referenceLine) &&
     thicknessMm > 0 &&
     measurementsConfirmed &&
     missingRequiredFeatures.length === 0
   const showSidebar = image != null || polygon.length > 0
+  const chooseType = (type: BagType) => {
+    chooseBagType(type)
+    setMountedViews({ pattern: false, assembly: false })
+    setView('bag')
+    window.location.hash = ''
+  }
+
+  const changeBagType = () => {
+    reset()
+    setMountedViews({ pattern: false, assembly: false })
+    setView('bag')
+    window.location.hash = ''
+    void clearStorage()
+  }
 
   return (
     <div className="app">
@@ -323,13 +367,17 @@ export default function App() {
                   in
                 </button>
               </div>
-              <h1>Frame Bag Generator</h1>
+              <h1>{showIntro ? 'Bag Builder' : bagTypeDef.appTitle}</h1>
             </div>
-            <p>Design your own frame bag. Get a printable pattern and a customized assembly guide</p>
+            <p>
+              {showIntro
+                ? 'Choose a bag type to design a custom bag.'
+                : bagTypeDef.tagline}
+            </p>
           </div>
         </div>
         <div className="header-actions">
-          {view === 'pattern' && (
+          {!showIntro && view === 'pattern' && (
             <>
               <button type="button" className="btn ghost" onClick={backToBag}>
                 ← Back to bag
@@ -344,12 +392,12 @@ export default function App() {
               </button>
             </>
           )}
-          {view === 'assembly' && (
+          {!showIntro && view === 'assembly' && (
             <button type="button" className="btn ghost" onClick={backToPattern}>
               ← Back to pattern
             </button>
           )}
-          {view === 'bag' && showSidebar && (
+          {!showIntro && view === 'bag' && showSidebar && (
             <>
               <button
                 type="button"
@@ -398,6 +446,9 @@ export default function App() {
       {error && <div className="banner error">{error}</div>}
       {busy && <div className="banner">Loading image…</div>}
 
+      {showIntro ? (
+        <BagTypeIntro onChoose={chooseType} />
+      ) : (
       <div className="view-stack">
         <div className="view-pane" hidden={view !== 'bag'}>
       <main className="workspace">
@@ -424,8 +475,9 @@ export default function App() {
               <div className="empty-card">
                 <h2>Upload a side-on photo of your bike</h2>
                 <p>
-                  Shoot the frame square-on, from a few metres back, with the whole front triangle in
-                  view. Then trace the bag outline and enter one measured edge to set the scale.
+                  {activeBagType === 'top-tube'
+                    ? 'Shoot the top tube square-on, with the whole bag in view. Then draw and measure the reference line, and trace the bag outline.'
+                    : 'Shoot the frame square-on, from a few metres back, with the whole front triangle in view. Then draw and measure the reference line, and trace the bag outline.'}
                 </p>
                 <div className="empty-actions">
                   <button
@@ -435,13 +487,18 @@ export default function App() {
                   >
                     Choose photo
                   </button>
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    onClick={() => void handleLoadExample()}
-                    disabled={busy}
-                  >
-                    See an example
+                  {activeBagType === 'frame' && (
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      onClick={() => void handleLoadExample()}
+                      disabled={busy}
+                    >
+                      See an example
+                    </button>
+                  )}
+                  <button type="button" className="btn ghost" onClick={changeBagType}>
+                    Change bag type
                   </button>
                 </div>
                 <p className="muted">or drag &amp; drop an image here</p>
@@ -470,6 +527,7 @@ export default function App() {
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }

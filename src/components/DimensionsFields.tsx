@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
 import { useProjectStore } from '../store/project'
 import { useUnitStore } from '../store/units'
-import { measurementsMatch } from '../model'
-import { edgeLength, mmPerPxFromEdge, topMostEdgeIndex } from '../geometry/polygon'
+import { bagTypeDefinition } from '../bagTypes'
+import {
+  measurementsMatch,
+  mmPerPxFromReferenceLine,
+  referenceLineComplete,
+} from '../model'
 import {
   formatLength,
   inputLengthValue,
@@ -13,14 +16,15 @@ import {
 } from '../lib/units'
 
 /**
- * Calibration and bag depth controls, embedded in the bag body editor so the
- * sidebar does not need a separate Dimensions panel.
+ * Bag depth and measurement confirmation, embedded in the bag body editor. The
+ * reference line itself is drawn and measured in its own editor.
  */
 export function DimensionsFields() {
-  const image = useProjectStore((s) => s.image)
+  const bagType = useProjectStore((s) => s.bagType)
+  const typeDef = bagTypeDefinition(bagType)
+  const isTopTube = typeDef.id === 'top-tube'
   const polygon = useProjectStore((s) => s.polygon)
-  const calibration = useProjectStore((s) => s.calibration)
-  const setCalibration = useProjectStore((s) => s.setCalibration)
+  const referenceLine = useProjectStore((s) => s.referenceLine)
   const thicknessMm = useProjectStore((s) => s.thicknessMm)
   const setThickness = useProjectStore((s) => s.setThickness)
   const confirmedMeasurements = useProjectStore((s) => s.confirmedMeasurements)
@@ -31,93 +35,26 @@ export function DimensionsFields() {
   const name = unitName(units)
 
   const hasPoly = polygon.length >= 3
-  const topEdge = hasPoly ? topMostEdgeIndex(polygon) : 0
-  const [pickedEdge, setPickedEdge] = useState<number | null>(null)
-  const edge =
-    calibration && calibration.edge < polygon.length
-      ? calibration.edge
-      : pickedEdge != null && pickedEdge < polygon.length
-        ? pickedEdge
-        : topEdge
+  const referenceReady = referenceLineComplete(referenceLine)
+  const mmPerPx = mmPerPxFromReferenceLine(referenceLine)
+  const isConfirmed = measurementsMatch(
+    confirmedMeasurements,
+    referenceLine,
+    thicknessMm,
+  )
+  const canConfirm = referenceReady && thicknessMm > 0
 
-  const [lengthStr, setLengthStr] = useState<string>(() => {
-    const c = useProjectStore.getState().calibration
-    return c
-      ? inputLengthValue(c.lengthMm, useUnitStore.getState().units)
-      : ''
-  })
+  if (!hasPoly || !referenceLine) return null
 
-  // A new photo or a reset starts with no remembered reference edge.
-  useEffect(() => {
-    setPickedEdge(null)
-  }, [image])
-
-  // Reflect calibration changes from undo/redo or a loaded project, and clear
-  // the field when calibration is removed by a new photo, reset, or undo.
-  useEffect(() => {
-    setLengthStr((prev) => {
-      if (calibration) {
-        const parsed = parseInputLength(prev, units)
-        if (
-          Number.isFinite(parsed) &&
-          Math.abs(parsed - calibration.lengthMm) < 1e-6
-        ) {
-          return prev
-        }
-        return inputLengthValue(calibration.lengthMm, units)
-      }
-      const parsed = parseInputLength(prev, units)
-      return Number.isFinite(parsed) && parsed > 0 ? '' : prev
-    })
-  }, [calibration, units])
-
-  // Re-render the field when the unit switch changes.
-  useEffect(() => {
-    if (!calibration) return
-    setLengthStr(inputLengthValue(calibration.lengthMm, units))
-  }, [units, calibration])
-
-  const px = hasPoly ? edgeLength(polygon, edge) : 0
-  const value = parseInputLength(lengthStr, units)
-  const mmPerPx = hasPoly ? mmPerPxFromEdge(polygon, edge, value) : null
-
-  const handleLength = (raw: string) => {
-    setLengthStr(raw)
-    const parsed = parseInputLength(raw, units)
-    if (hasPoly && Number.isFinite(parsed) && parsed > 0 && px > 0) {
-      setCalibration({ edge, lengthMm: parsed }, 'calibration-length')
-    } else {
-      setCalibration(null, 'calibration-length')
-    }
-  }
-
-  const handleEdge = (next: number) => {
-    setPickedEdge(next)
-    if (calibration) {
-      setCalibration({ edge: next, lengthMm: calibration.lengthMm }, 'calibration-edge')
-    }
-  }
-
-  const isConfirmed = measurementsMatch(confirmedMeasurements, calibration, thicknessMm)
-  const canConfirm =
-    calibration != null &&
-    calibration.edge >= 0 &&
-    calibration.edge < polygon.length &&
-    edgeLength(polygon, calibration.edge) > 0 &&
-    calibration.lengthMm > 0 &&
-    thicknessMm > 0
-
-  if (!hasPoly) return null
-
-  if (isConfirmed && calibration) {
+  if (isConfirmed) {
     return (
       <div className="dimensions-fields dimensions-fields--confirmed">
         <div className="dimensions-confirmed">
           <div className="dimensions-confirmed-text">
             <p className="subsection-heading">Dimensions</p>
             <p className="dimensions-summary">
-              Edge {calibration.edge + 1} · {formatLength(calibration.lengthMm, units)} ·{' '}
-              {formatLength(thicknessMm, units)} deep
+              Reference line {formatLength(referenceLine.lengthMm, units)} ·{' '}
+              {formatLength(thicknessMm, units)} {isTopTube ? 'wide' : 'deep'}
             </p>
           </div>
           <button
@@ -136,46 +73,26 @@ export function DimensionsFields() {
     <div className="dimensions-fields">
       <p className="subsection-heading">Dimensions</p>
       <p className="hint">
-        Measure the clear <strong>underside of the top tube</strong> (the bag's top edge) in {name}, then
-        confirm the matching edge below.
+        The reference line sets the photo scale. Confirm the bag{' '}
+        {isTopTube ? 'width' : 'depth'} to continue.
       </p>
-      <label className="field">
-        <span>Reference edge</span>
-        <select value={edge} onChange={(e) => handleEdge(Number(e.target.value))}>
-          {polygon.map((_, i) => (
-            <option key={i} value={i}>
-              Edge {i + 1} — {edgeLength(polygon, i).toFixed(0)} px
-              {i === topEdge ? ' (top)' : ''}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="field">
-        <span>Measured length ({label})</span>
-        <input
-          id="calibration-length"
-          inputMode="decimal"
-          value={lengthStr}
-          onChange={(e) => handleLength(e.target.value)}
-        />
-      </label>
-      {mmPerPx ? (
-        <p className="readout">
-          Scale:{' '}
-          <strong>
+      <p className="readout">
+        Reference line:{' '}
+        <strong>{formatLength(referenceLine.lengthMm, units)}</strong>
+        {mmPerPx != null && (
+          <>
+            {' · '}
             {units === 'metric'
               ? `${mmPerPx.toFixed(3)} mm/px`
               : `${(mmPerPx / 25.4).toFixed(4)} in/px`}
-          </strong>
-        </p>
-      ) : (
-        <p className="muted">Enter a length to set the scale.</p>
-      )}
+          </>
+        )}
+      </p>
 
       <hr className="panel-sep" />
 
       <label className="field">
-        <span>Thickness ({label})</span>
+        <span>{isTopTube ? 'Width' : 'Thickness'} ({label})</span>
         <input
           type="number"
           min={units === 'metric' ? 1 : 1 / 16}
@@ -190,7 +107,10 @@ export function DimensionsFields() {
           }
         />
       </label>
-      <p className="muted">Finished depth of the bag, measured across the bike.</p>
+      <p className="muted">
+        Finished {isTopTube ? 'width' : 'depth'} of the bag, measured across the
+        bike.
+      </p>
 
       <div className="dimensions-actions">
         <button
@@ -203,7 +123,8 @@ export function DimensionsFields() {
         </button>
         {!canConfirm && (
           <p className="muted">
-            Enter a measured length and a bag thickness greater than 0 to continue.
+            Enter a bag {isTopTube ? 'width' : 'thickness'} greater than 0, and
+            make sure the reference line is measured in {name}.
           </p>
         )}
       </div>

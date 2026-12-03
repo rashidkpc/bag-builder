@@ -256,6 +256,54 @@ export function notchesForPiece(
  * closed loop length, which is shorter than the strip when a hydration port
  * adds an overlap.
  */
+/**
+ * Notches for one arc of the perimeter strip. Unlike {@link stripNotches},
+ * marks outside the supplied station range are omitted instead of wrapping
+ * onto the piece. Used when a strip covers only part of the bag perimeter.
+ */
+export function stripNotchesInArc(
+  marks: PatternMark[],
+  seamInsetMm: number,
+  stripLengthMm: number,
+  stripWidthMm: number,
+  startStationMm: number,
+  perimeterMm: number,
+): PatternNotch[] {
+  if (!(perimeterMm > 0)) return []
+  const out: PatternNotch[] = []
+  for (const mark of marks) {
+    if (mark.stationMm == null) continue
+    let rel = mark.stationMm - startStationMm
+    while (rel < 0) rel += perimeterMm
+    while (rel >= perimeterMm) rel -= perimeterMm
+    // A mark a hair before the start is the same transverse seam.
+    if (rel > perimeterMm - 0.5) rel = 0
+    if (rel > stripLengthMm + 0.5) continue
+    const x = seamInsetMm + rel
+    out.push({
+      id: mark.id,
+      point: { x, y: seamInsetMm },
+      direction: { x: 0, y: -1 },
+      kind: 'perimeter',
+      source: mark.source,
+      label: mark.label,
+      detail: mark.detail,
+      stationMm: mark.stationMm,
+    })
+    out.push({
+      id: mark.id,
+      point: { x, y: seamInsetMm + stripWidthMm },
+      direction: { x: 0, y: 1 },
+      kind: 'perimeter',
+      source: mark.source,
+      label: mark.label,
+      detail: mark.detail,
+      stationMm: mark.stationMm,
+    })
+  }
+  return out
+}
+
 export function stripNotches(
   marks: PatternMark[],
   seamInsetMm: number,

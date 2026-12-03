@@ -1,6 +1,6 @@
-import type { BagFeature, Calibration } from '../model'
+import type { BagFeature, ReferenceLine } from '../model'
+import { mmPerPxFromReferenceLine } from '../model'
 import type { Pt } from './types'
-import { mmPerPxFromEdge } from './polygon'
 import {
   buildPieces,
   type AppliedSplit,
@@ -37,13 +37,10 @@ export interface BagLayout {
 export function buildBagLayout(
   polygon: Pt[],
   features: BagFeature[],
-  calibration: Calibration | null,
+  referenceLine: ReferenceLine | null,
 ): BagLayout {
   const n = polygon.length
-  const mmPerPx =
-    calibration && n >= 2
-      ? mmPerPxFromEdge(polygon, calibration.edge, calibration.lengthMm)
-      : null
+  const mmPerPx = mmPerPxFromReferenceLine(referenceLine)
   const zipperFeature = features.find((feature) => feature.kind === 'zipper') ?? null
 
   const zipperInsetPx =

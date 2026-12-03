@@ -1,11 +1,13 @@
 import { formatLength } from '../lib/units'
 import { useUnits } from '../store/units'
+import { useProjectStore } from '../store/project'
 import type { PatternGroup, PatternPiece } from '../pattern/types'
 import { PatternPieceDrawing } from './PatternPieceDrawing'
 
 const GROUP_LABELS: Record<PatternGroup, string> = {
   camera: 'Camera side',
   far: 'Far side',
+  'zip-strip': 'Zipper panel',
   strip: 'Body',
   garage: 'Garage',
   zipper: 'Zipper',
@@ -13,6 +15,12 @@ const GROUP_LABELS: Record<PatternGroup, string> = {
 
 export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
   const units = useUnits()
+  const bagType = useProjectStore((s) => s.bagType)
+  const isTopTube = bagType === 'top-tube'
+  const groupLabel =
+    piece.group === 'strip' && isTopTube
+      ? 'Bottom panel'
+      : GROUP_LABELS[piece.group]
   const placementIds = new Set(piece.placements.map((placement) => placement.id))
   const uniquePlacements = Array.from(
     new Map(piece.placements.map((placement) => [placement.id, placement])).values(),
@@ -61,7 +69,7 @@ export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
               )}
             </h3>
             <div className="piece-badges">
-              <span className="piece-group">{GROUP_LABELS[piece.group]}</span>
+              <span className="piece-group">{groupLabel}</span>
             </div>
           </div>
         </div>
@@ -69,19 +77,32 @@ export function PatternPieceCard({ piece }: { piece: PatternPiece }) {
 
       <PatternPieceDrawing piece={piece} />
 
-      {piece.group === 'strip' && (
-        <>
+      {piece.group === 'strip' &&
+        (isTopTube ? (
           <p className="piece-dimension-note">
-            Suggested cut length:{' '}
-            {formatLength(piece.dimensions.cutWidthMm + 50, units)}. Add{' '}
-            {formatLength(50, units)}; the extra is mostly trimmed at the
-            hydration-port overlap.
+            Bottom panel. Cut one. Its short ends join the zip panel at the two
+            transverse gusset seams.
           </p>
-          <p className="piece-dimension-note">
-            Cut two: one outer strip and one inner strip. The inner strip can be a
-            different fabric; it acts as a lining.
-          </p>
-        </>
+        ) : (
+          <>
+            <p className="piece-dimension-note">
+              Suggested cut length:{' '}
+              {formatLength(piece.dimensions.cutWidthMm + 50, units)}. Add{' '}
+              {formatLength(50, units)}; the extra is mostly trimmed at the
+              hydration-port overlap.
+            </p>
+            <p className="piece-dimension-note">
+              Cut two: one outer strip and one inner strip. The inner strip can be
+              a different fabric; it acts as a lining.
+            </p>
+          </>
+        ))}
+
+      {piece.group === 'zip-strip' && (
+        <p className="piece-dimension-note">
+          Cut one for each side of the zipper. The long edge marked as the zipper
+          seam joins the zipper tape; the short ends join the bottom panel.
+        </p>
       )}
 
       {(markRows.length > 0 || piece.placements.length > 0) && (

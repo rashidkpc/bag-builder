@@ -16,9 +16,9 @@ describe('AssemblyPage', () => {
         { x: 100, y: 100 },
         { x: 0, y: 100 },
       ],
-      calibration: { edge: 0, lengthMm: 500 },
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 30,
-      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
+      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 30 },
       features: [
         {
           id: 'zip',
@@ -90,7 +90,7 @@ describe('AssemblyPage', () => {
       screen.getByRole('heading', { name: 'Bind the inner seams' }),
     ).toBeTruthy()
     expect(screen.getAllByText('Edge binding').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Perimeter Strips').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Perimeter strip/).length).toBeGreaterThan(0)
     expect(screen.queryByText(/lace cord/i)).toBeNull()
   })
 
@@ -104,7 +104,7 @@ describe('AssemblyPage', () => {
     expect(cut?.querySelectorAll('[fill="#fee2e2"]').length).toBe(0)
     expect(cut?.querySelectorAll('.assembly-piece-grid').length).toBe(1)
     const cutStrip = cut?.querySelector('.assembly-strip-bar')
-    expect(cutStrip?.textContent).toContain('Perimeter Strips')
+    expect(cutStrip?.textContent).toContain('Perimeter strip')
     expect(cutStrip?.textContent).toContain('2030 mm long')
     expect(
       cutStrip?.querySelectorAll('.assembly-strip-break').length,
@@ -328,5 +328,69 @@ describe('AssemblyPage', () => {
     }
     expect(hasPortMarker('join-camera')).toBe(true)
     expect(hasPortMarker('join-far')).toBe(true)
+  })
+})
+
+describe('AssemblyPage top tube', () => {
+  afterEach(() => cleanup())
+
+  beforeEach(() => {
+    useProjectStore.getState().reset()
+    useProjectStore.getState().chooseBagType('top-tube')
+    useProjectStore.setState({
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
+      thicknessMm: 50,
+      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 50 },
+      features: [
+        {
+          id: 'zip',
+          kind: 'perimeter-zipper',
+          points: [
+            { x: 0, y: 0 },
+            { x: 100, y: 0 },
+          ],
+          widthMm: 33.3,
+        },
+        {
+          id: 'velcro',
+          kind: 'velcro-strap',
+          points: [{ x: 50, y: 100 }],
+          widthMm: 38,
+        },
+      ],
+    })
+  })
+
+  it('shows the top tube assembly steps and no garage step', () => {
+    render(<AssemblyPage onBack={() => {}} />)
+
+    expect(
+      screen.getByRole('heading', { name: 'Assemble the zipper panel' }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('heading', {
+        name: 'Join the zip panel to the bottom panel',
+      }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('heading', {
+        name: 'Join the camera side to the gusset loop',
+      }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('heading', { name: 'Bind the inner seams' }),
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('heading', { name: 'Add the zipper garage' }),
+    ).toBeNull()
+    expect(
+      document.querySelector('#assembly-step-gusset-loop .assembly-diagram'),
+    ).toBeTruthy()
   })
 })

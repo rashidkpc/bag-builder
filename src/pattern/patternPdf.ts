@@ -4,6 +4,11 @@ import type { Pt } from '../geometry/types'
 import type { PatternDocument } from './types'
 import { formatLength, type UnitSystem } from '../lib/units'
 import {
+  PRINT_LINE_WEIGHTS,
+  projectionLineWeights,
+  type LineWeights,
+} from './lineWeights'
+import {
   PDF_PAGE_SPECS,
   PRINTER_MARGIN_MM,
   SCALE_BAR_MM,
@@ -52,6 +57,7 @@ function drawPageHeader(
   pdf: jsPDF,
   plan: PatternPdfPlan,
   page: PatternPdfPage,
+  bagType: PatternDocument['bagType'],
 ) {
   const tile = page.tiles[0]
   const area = page.layout
@@ -59,7 +65,11 @@ function drawPageHeader(
   pdf.setTextColor(28, 26, 24)
   pdf.setFont('helvetica', 'bold')
   pdf.setFontSize(8.5)
-  pdf.text('FRAME BAG GENERATOR', area.left, 14)
+  pdf.text(
+    bagType === 'top-tube' ? 'TOP TUBE BAG GENERATOR' : 'FRAME BAG GENERATOR',
+    area.left,
+    14,
+  )
 
   pdf.setFont('helvetica', 'normal')
   pdf.setFontSize(7)
@@ -88,7 +98,10 @@ function drawPageHeader(
   pdf.setFontSize(page.tiles.length > 2 ? 5.6 : 8)
   pdf.text(pieceLine, area.left, 20, { maxWidth: area.width })
 
-  if (page.tiles.some((item) => item.piece.group === 'strip')) {
+  if (
+    bagType === 'frame' &&
+    page.tiles.some((item) => item.piece.group === 'strip')
+  ) {
     pdf.setFont('helvetica', 'normal')
     pdf.setFontSize(5.6)
     pdf.setTextColor(80)
@@ -118,11 +131,12 @@ function drawScaleBar(
   x: number,
   y: number,
   units: UnitSystem,
+  weights: LineWeights,
 ) {
   const barMm = units === 'imperial' ? 50.8 : SCALE_BAR_MM
   const step = units === 'imperial' ? 12.7 : 10
   pdf.setDrawColor(30)
-  pdf.setLineWidth(0.35)
+  pdf.setLineWidth(weights.scale)
   pdf.setLineDashPattern([], 0)
   pdf.line(x, y, x + barMm, y)
   for (let i = 0; i * step <= barMm + 1e-6; i++) {
@@ -141,10 +155,11 @@ function drawPageFooter(
   pdf: jsPDF,
   page: PatternPdfPage,
   units: UnitSystem,
+  weights: LineWeights,
 ) {
   const area = page.layout
   const footerY = area.pageHeightMm - PRINTER_MARGIN_MM - 2
-  drawScaleBar(pdf, area.left, footerY, units)
+  drawScaleBar(pdf, area.left, footerY, units, weights)
   const hasTiles = page.tiles.some(
     (tile) => !tile.split && tile.cols * tile.rows > 1,
   )
@@ -176,7 +191,11 @@ function drawPageFooter(
 }
 
 /** Mark the join edges of a piece that was cut into parts to fit the sheet. */
-function drawSplitFrame(pdf: jsPDF, tile: PatternPdfTile) {
+function drawSplitFrame(
+  pdf: jsPDF,
+  tile: PatternPdfTile,
+  weights: LineWeights,
+) {
   const clip = tile.clip
   if (!clip) return
   const right = clip.left + clip.width
@@ -185,7 +204,7 @@ function drawSplitFrame(pdf: jsPDF, tile: PatternPdfTile) {
   const midY = clip.top + clip.height / 2
 
   pdf.setDrawColor(25)
-  pdf.setLineWidth(0.3)
+  pdf.setLineWidth(weights.notch)
   pdf.setLineDashPattern([], 0)
   if (tile.hasLeft) pdf.line(clip.left, clip.top, clip.left, bottom)
   if (tile.hasRight) pdf.line(right, clip.top, right, bottom)
@@ -203,23 +222,27 @@ function drawSplitFrame(pdf: jsPDF, tile: PatternPdfTile) {
   pdf.setLineDashPattern([], 0)
 }
 
-function drawTileFrame(pdf: jsPDF, tile: PatternPdfTile) {
+function drawTileFrame(
+  pdf: jsPDF,
+  tile: PatternPdfTile,
+  weights: LineWeights,
+) {
   if (tile.split) {
-    drawSplitFrame(pdf, tile)
+    drawSplitFrame(pdf, tile, weights)
     return
   }
   const { page: area } = tile
   if (tile.cols * tile.rows === 1) return
 
   pdf.setDrawColor(165)
-  pdf.setLineWidth(0.15)
+  pdf.setLineWidth(weights.frame)
   pdf.setLineDashPattern([1, 1.4], 0)
   pdf.rect(area.left, area.top, area.width, area.height)
   pdf.stroke()
 
   const tick = 4
   pdf.setDrawColor(125)
-  pdf.setLineWidth(0.2)
+  pdf.setLineWidth(weights.frame)
   pdf.setLineDashPattern([], 0)
   pdf.line(area.left, area.top, area.left + tick, area.top)
   pdf.line(area.left, area.top, area.left, area.top + tick)
@@ -259,7 +282,11 @@ function drawTileFrame(pdf: jsPDF, tile: PatternPdfTile) {
   pdf.setLineDashPattern([], 0)
 }
 
-function drawPattern(pdf: jsPDF, tile: PatternPdfTile) {
+function drawPattern(
+  pdf: jsPDF,
+  tile: PatternPdfTile,
+  weights: LineWeights,
+) {
   const { page: area } = tile
   const { piece } = tile
   const clip = tile.clip ?? {
@@ -279,7 +306,7 @@ function drawPattern(pdf: jsPDF, tile: PatternPdfTile) {
 
   // Special seams
   pdf.setDrawColor(90)
-  pdf.setLineWidth(0.18)
+  pdf.setLineWidth(weights.seam)
   pdf.setLineDashPattern([1.2, 1.2], 0)
   for (const seam of piece.specialSeams) {
     const a = pagePoint(tile, seam.a)
@@ -295,7 +322,7 @@ function drawPattern(pdf: jsPDF, tile: PatternPdfTile) {
       y: placement.point.y + placement.normal.y * SEAM_ALLOWANCE_MM,
     })
     pdf.setDrawColor(95)
-    pdf.setLineWidth(0.2)
+    pdf.setLineWidth(weights.mark)
     pdf.setLineDashPattern([1, 1.2], 0)
     pdf.line(outer.x, outer.y, point.x, point.y)
     pdf.setLineDashPattern([], 0)
@@ -313,19 +340,19 @@ function drawPattern(pdf: jsPDF, tile: PatternPdfTile) {
 
   // Seam line
   pdf.setDrawColor(65)
-  pdf.setLineWidth(0.18)
+  pdf.setLineWidth(weights.seam)
   pdf.setLineDashPattern([1.2, 1.2], 0)
   strokePolygon(pdf, piece.seam, tile, true)
 
   // Cut line
   pdf.setDrawColor(25)
-  pdf.setLineWidth(0.35)
+  pdf.setLineWidth(weights.cut)
   pdf.setLineDashPattern([], 0)
   strokePolygon(pdf, piece.cut, tile, true)
 
   // Corner notches (V cuts) and feature notches, with their IDs
   pdf.setDrawColor(25)
-  pdf.setLineWidth(0.22)
+  pdf.setLineWidth(weights.notch)
   pdf.setFontSize(5)
   pdf.setTextColor(50)
   for (const notch of piece.notches) {
@@ -372,6 +399,16 @@ function drawPattern(pdf: jsPDF, tile: PatternPdfTile) {
   pdf.setLineDashPattern([], 0)
 }
 
+function weightsForPage(
+  pageSize: PdfPageSize,
+  page: PatternPdfPage,
+): LineWeights {
+  if (pageSize === 'a0' || pageSize === 'a1') {
+    return projectionLineWeights(page.layout.pageWidthMm)
+  }
+  return PRINT_LINE_WEIGHTS
+}
+
 /** Build a print-ready, tiled PDF for the current pattern document. */
 export function buildPatternPdf(
   document: PatternDocument,
@@ -390,10 +427,12 @@ export function buildPatternPdf(
     compress: true,
   })
 
+  const appName =
+    document.bagType === 'top-tube' ? 'Top Tube Bag Generator' : 'Frame Bag Generator'
   pdf.setProperties({
-    title: 'Frame Bag Generator Pattern',
+    title: `${appName} Pattern`,
     subject: `${spec.label} pattern at 100% actual size`,
-    creator: 'Frame Bag Generator',
+    creator: appName,
   })
 
   plan.pages.forEach((page, index) => {
@@ -403,12 +442,13 @@ export function buildPatternPdf(
         page.layout.orientation,
       )
     }
-    drawPageHeader(pdf, plan, page)
+    drawPageHeader(pdf, plan, page, document.bagType)
+    const weights = weightsForPage(pageSize, page)
     for (const tile of page.tiles) {
-      drawPattern(pdf, tile)
-      drawTileFrame(pdf, tile)
+      drawPattern(pdf, tile, weights)
+      drawTileFrame(pdf, tile, weights)
     }
-    drawPageFooter(pdf, page, units)
+    drawPageFooter(pdf, page, units, weights)
   })
 
   return pdf.output('blob')

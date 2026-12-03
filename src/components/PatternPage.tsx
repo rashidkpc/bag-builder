@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useProjectStore } from '../store/project'
 import { useUnits } from '../store/units'
+import { bagTypeDefinition } from '../bagTypes'
 import { usePatternDocument } from '../pattern/usePatternDocument'
 import { formatLength, unitName } from '../lib/units'
 import type { PatternGroup } from '../pattern/types'
@@ -11,6 +12,7 @@ import { PatternPieceCard } from './PatternPieceCard'
 const GROUP_ORDER: PatternGroup[] = [
   'camera',
   'far',
+  'zip-strip',
   'strip',
   'garage',
   'zipper',
@@ -25,6 +27,9 @@ export function PatternPage({
 }) {
   const result = usePatternDocument()
   const units = useUnits()
+  const bagType = useProjectStore((s) => s.bagType)
+  const typeDef = bagTypeDefinition(bagType)
+  const isTopTube = typeDef.id === 'top-tube'
   const mirrorSplitsToFarSide = useProjectStore((s) => s.mirrorSplitsToFarSide)
   const setMirrorSplitsToFarSide = useProjectStore(
     (s) => s.setMirrorSplitsToFarSide,
@@ -106,7 +111,7 @@ export function PatternPage({
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = 'frame-bag-pattern.svg'
+      link.download = `${isTopTube ? 'top-tube-bag' : 'frame-bag'}-pattern.svg`
       document.body.appendChild(link)
       link.click()
       link.remove()
@@ -138,7 +143,9 @@ export function PatternPage({
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `frame-bag-pattern-${pageSize}.pdf`
+      link.download = `${
+        isTopTube ? 'top-tube-bag' : 'frame-bag'
+      }-pattern-${pageSize}.pdf`
       document.body.appendChild(link)
       link.click()
       link.remove()
@@ -261,9 +268,10 @@ export function PatternPage({
                   rotated, and leave about {formatLength(13, units)} between
                   pieces. Actual use depends on grain direction and how you nest
                   the pieces. If in doubt, cut the pattern pieces and arrange them
-                  on a table to get your own estimate. The perimeter strip
-                  estimate includes both outer and inner strips; if you use a
-                  different lining, treat that portion separately.
+                  on a table to get your own estimate.
+                  {isTopTube
+                    ? ' The gusset pieces are single-layer; add lining or stiffener fabric separately if you want it.'
+                    : ' The perimeter strip estimate includes both outer and inner strips; if you use a different lining, treat that portion separately.'}
                 </p>
               )}
             </section>
@@ -272,8 +280,9 @@ export function PatternPage({
 
             {!hasAttachment && (
               <p className="pattern-warning" role="status">
-                No attachment mechanism: add velcro straps or lace-on tabs from
-                the Features panel if the bag needs to attach to the frame.
+                {isTopTube
+                  ? 'No attachment mechanism: add velcro straps from the Features panel if the bag needs to attach to the top tube.'
+                  : 'No attachment mechanism: add velcro straps or lace-on tabs from the Features panel if the bag needs to attach to the frame.'}
               </p>
             )}
 
@@ -302,21 +311,30 @@ export function PatternPage({
                 </i>{' '}
                 Corner notch (C#)
               </span>
-              <span>
-                <i className="legend-line velcro" /> Velcro mark (V#)
-              </span>
-              <span>
-                <i className="legend-line lace" /> Lace mark (L#)
-              </span>
+              {typeDef.featureKinds.includes('velcro-strap') && (
+                <span>
+                  <i className="legend-line velcro" /> Velcro mark (V#)
+                </span>
+              )}
+              {typeDef.featureKinds.includes('lace-on') && (
+                <span>
+                  <i className="legend-line lace" /> Lace mark (L#)
+                </span>
+              )}
               <span>
                 <i className="legend-line zipper" /> Zipper seam
               </span>
-              <span>
-                <i className="legend-line hydration" /> Hydration port (H#)
-              </span>
-              <span>
-                <i className="legend-line free" /> Free edge
-              </span>
+              {typeDef.featureKinds.includes('hydration-port') && (
+                <span>
+                  <i className="legend-line hydration" /> Hydration port (H#)
+                </span>
+              )}
+              {(typeDef.featureKinds.includes('zipper-garage') ||
+                typeDef.featureKinds.includes('perimeter-zipper-garage')) && (
+                <span>
+                  <i className="legend-line free" /> Free edge
+                </span>
+              )}
             </section>
 
             <div className="pattern-piece-list">

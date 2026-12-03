@@ -1,10 +1,29 @@
-# Frame Bag Generator
+# Bag Builder
 
-Turn a side-on photo of a bicycle into real-world dimensions for a custom frame bag.
+Turn a side-on photo of a bicycle into a printable pattern for a custom frame bag or top
+tube bag. Start by choosing a bag type on the intro screen.
 
-Upload a photo, trace the bag's side profile, and calibrate from one measured edge.
+Upload a photo, draw and measure a reference line, then trace the bag's side profile.
 The bag body editor reports **bag volume (L)**. Area, perimeter and seam-length totals are
 intentionally not shown.
+
+## Bag types
+
+Each bag type has its own feature set, pattern pieces and assembly guide.
+
+| | Frame bag | Top tube bag |
+|---|---|---|
+| Zipper | On the camera-side panel, parallel to the top edge | On the gusset, along a continuous run of bag sides |
+| Side panels | Split by the zipper | Whole panels |
+| Gusset | One padded perimeter strip | Two zip-panel strips joined by the zipper + one bottom panel |
+| Required features | Zipper + hydration port | Zipper |
+| Attachments | Velcro straps or lace-on tabs | Velcro straps (default 38 mm) |
+| Other features | Zipper garage, split pieces | Zipper garage (end flap), pull tab |
+
+Older saved projects without a type load as frame bags. **Start Over** returns to the bag
+type chooser.
+
+## Frame bag
 
 The photo-side panel is split by a zipper line that you add from the hardware controls. It
 starts 1 in (25.4 mm) below the top edge, parallel to it. Open its editor to drag the
@@ -14,21 +33,20 @@ width as the tape). A standard 10 mm (about 3/8 in) seam allowance is hidden on 
 side, so a #8 YKK Vislon (33.3 mm) previews at about 13.3 mm wide. The zipper is on the
 camera-facing side — photograph the other side of the bike to calculate it there.
 
-The sidebar panel opens as the **Bag body** editor after a photo is uploaded. The guided
-trace, measurement and Done steps live inside that editor, so there is no separate
-onboarding section. Outline points can only be added, inserted, moved or deleted while the
-editor is open. Once there are enough points, supply the **Dimensions** section (reference
-edge, measured length and bag thickness), then click **Confirm measurements**. The
-section collapses to a summary and the editor's **Done** button becomes available. Done
-stays disabled until the measurements are confirmed. The body editor also lists each segment's
-length in mm (or pixels before calibration) plus its absolute angle and its signed turn
-from the previous line. After Done, the panel switches to the hardware controls. The
-**Bag body** appears as the first item in the feature list, just like any other feature;
-use its pencil button to reopen its editor when you need to change dimensions or the
-outline.
+The sidebar panel opens as the **Reference line** editor after a photo is uploaded. Draw
+and measure the line, then continue to the **Bag body** editor. The guided trace,
+measurement and Done steps live inside the body editor, so there is no separate onboarding
+section. Outline points can only be added, inserted, moved or deleted while the editor is
+open. Once there are enough points, set the bag thickness in the **Dimensions** section and
+click **Confirm measurements**. The section collapses to a summary and the editor's
+**Done** button becomes available. Done stays disabled until the measurements are
+confirmed. The body editor also lists each segment's length in mm plus its absolute angle
+and its signed turn from the previous line. After Done, the panel switches to the hardware
+controls. The **Reference line** and **Bag body** appear in the feature list; use their
+pencil buttons to reopen either editor. The reference line cannot be removed.
 
-Additional **features** can be added from the hardware controls. Every bag needs a
-**zipper** and a **hydration port**; velcro and lace-on tabs are the attachment
+Additional **features** can be added from the hardware controls. A frame bag needs a
+**zipper** and a **hydration port**; velcro and lace-on tabs are its attachment
 mechanisms, and the pattern screen warns when neither is present:
 
 - **Zipper** — add it from the hardware controls; it starts 1 in below the topmost edge and
@@ -62,7 +80,7 @@ mechanisms, and the pattern screen warns when neither is present:
   stay open during strip construction and are joined while sewing the zipper-side seam.
 
 The zipper, velcro, lace-on and hydration port use real dimensions, so they need the
-outline calibrated and the measurements confirmed first. Features are drawn on the bag
+reference line measured and the measurements confirmed first. Features are drawn on the bag
 preview in the photo and are saved with the project.
 
 The sidebar panel switches between the **Bag body** editor and the hardware controls. When
@@ -181,6 +199,46 @@ For velcro, turn the hook side toward the frame and close it onto the loop side.
 keeps the rough hook side turned inward rather than exposed; any exposed loop side is
 harmless to clothing.
 
+## Top tube bag
+
+Choose **Top tube bag** on the intro screen. The workflow is the same as the frame bag:
+upload a side-on photo, draw and measure the reference line, trace the side profile and
+confirm the bag width across the bike. The side panels are whole pieces; the zipper is not on a panel.
+
+Add a **Zipper** from the hardware controls. It starts on the topmost edge. Open the
+zipper editor and drag either end around the outline to cover one or more continuous sides
+— for example the top edge and both top corners. The selected run becomes the zip panel.
+
+The top tube gusset is built from three pieces:
+
+- two **zip panel strips**, one on each side of the zipper
+- one **bottom panel strip**, closing the loop between the ends of the zip panel
+
+The zip panel strips and bottom panel are joined at both ends, then the two side panels are
+sewn to the long edges of the gusset loop. The zipper tape ends are caught in the two
+transverse seams. There are no zipper end fabric tabs or padded inner strip in this
+version; the gusset is single-layer, with an optional stiffener noted in the pattern.
+
+**Velcro straps** are available with a default width of **38 mm (1.5 in)**. The editor uses
+the existing click-to-place strap workflow, one strap on each side panel.
+
+A **zipper garage** is optional. Add it after the zipper, then click either end of the
+zipper to choose which end the flap covers. The garage length defaults to **40 mm** and is
+editable. The pattern adds a small rectangular flap that is topstitched over the zipper end,
+with its free end left open so the pull can tuck underneath.
+
+A **zipper pull tab** is also optional. It is a **30 mm** (plus seam allowance) length of
+nylon webbing folded in half to make a **15 mm** tab, with a default webbing width of
+**20 mm**. It sits at the opposite end of the zipper from the garage and is listed in the
+BOM rather than as a cut fabric piece.
+
+The top tube assembly order is: test-fit the side panel, cut the pieces, assemble the zip
+panel, join it to the bottom panel to form the gusset loop, mark and attach the velcro, join
+the camera side, join the far side, turn the bag, and bind the inner seams.
+
+Hydration ports, split pieces and lace-on tabs are not part of the top tube bag feature
+set.
+
 ## Running
 
 ```bash
@@ -211,36 +269,39 @@ there is no backend.
 1. **Upload** a photo shot square-on to the frame, from a few metres back, with the
    whole front triangle visible. (No perspective correction — the app assumes a
    near-orthographic, perpendicular shot.)
-2. **Trace and size the body.** After the photo loads, the **Bag body** editor is open by
-   default. Its guided block tracks the **three-point minimum** as you click. Once there
-   are enough points, fill the **Dimensions** section: choose the reference edge, enter the
-   clear *underside of the top tube* length in mm, and set the bag thickness (depth across
-   the bike). Then click **Confirm measurements**. The section collapses to a summary and
-   the editor's **Done** button becomes available; Done stays disabled until then. Click
-   empty space to add a point; click an existing line to insert a point *into that line*.
-   Drag a point to move it, right-click to delete. Points can only be added while the body
-   editor is open; reopen it with the Bag body pencil. Dimensions can only be changed in
-   the Bag body editor.
+2. **Measure the reference line.** After the photo loads, draw a two-point line on a clear,
+   measurable distance and enter its real length. The line is independent of the bag body
+   and only appears while you are editing it. Drag either endpoint or the whole line to
+   adjust it; moving it changes the photo scale. Click **Continue to bag body**.
+3. **Trace and size the body.** Place at least three outline points. Once there are enough
+   points, set the bag thickness (depth across the bike) in the **Dimensions** section and
+   click **Confirm measurements**. The section collapses to a summary and the editor's
+   **Done** button becomes available; Done stays disabled until then. Click empty space to
+   add a point; click an existing line to insert a point *into that line*. Drag a point to
+   move it, right-click to delete. Points can only be added while the body editor is open;
+   reopen it with the Bag body pencil. The reference line can be reopened from its own
+   pencil button and cannot be removed.
    Undo/redo with the canvas buttons or Ctrl/⌘+Z (Shift to redo). Undo covers every
-   document edit — outline, calibration, thickness, features, widths and colours — and
+   document edit — outline, reference line, thickness, features, widths and colours — and
    rapid edits to one control are grouped into a single step, as is each drag. Pan with
    space or middle-drag, zoom with the wheel.
-3. **Add the required zipper and hydration port** from the hardware controls, then any
-   optional features — a zipper
-   garage (click two outline points), a split piece (click two points on one piece's
-   edge or seam; the line cannot cross a seam), a velcro strap (click one point; width
-   editable per strap), or lace-on tabs (select an edge). Escape cancels. The panel
+4. **Add the required features** from the hardware controls, then any optional features
+   for that bag type. A frame bag adds a hydration port and offers a zipper garage (click
+   two outline points), a split piece (click two points on one piece's edge or seam; the
+   line cannot cross a seam), a velcro strap (click one point; width editable per strap),
+   or lace-on tabs (select an edge). A top tube bag offers the perimeter zipper and velcro
+   straps. Escape cancels. The panel
    becomes the editor for that item, so you can adjust it immediately; click it on the
    bag preview to set its colour, and reopen any item later with its pencil button.
-4. The **bag body editor** shows **bag volume** once the reference length and thickness
+5. The **bag body editor** shows **bag volume** once the reference length and thickness
    are set. After confirming the measurements, **Get the Pattern** in the sidebar
    becomes available.
-5. Open **Get the Pattern** to inspect the flat pieces, dimensions, notches, seam
+6. Open **Get the Pattern** to inspect the flat pieces, dimensions, notches, seam
    allowances and bill of materials. Choose A4 or US Letter and download the print-ready
    PDF; large pieces are tiled with overlap guides for taping.
-6. Open **Assembly tutorial** in the top-right of the Pattern screen for the illustrated
+7. Open **Assembly tutorial** in the top-right of the Pattern screen for the illustrated
    sewing order, piece/hardware lists and seam details.
-7. Use the **Design / Simulate** toggle at the bottom-right of the photo pane:
+8. Use the **Design / Simulate** toggle at the bottom-right of the photo pane:
    Design is the editable translucent overlay; Simulate renders the bag opaque with a
    bump-lit canvas-weave surface, rounded corners and a soft sewn-edge shadow. Click any
    piece or feature to open its colour picker in either mode.
@@ -248,14 +309,23 @@ there is no backend.
 ## Model
 
 Constant-thickness prism. The drawn polygon is the cross-section (the side panels);
-the lateral surface unrolls into a padded perimeter strip (outer strip + foam + inner
-strip). Volume is derived from the side profile and thickness (`1 L = 1,000,000 mm³`). The photo-side panel is split by the
-zipper feature, parallel to the topmost edge at a user-adjustable inset (default
-25.4 mm). The tape stops a fabric tab short of each end (15 mm finished by default); the
-tab is cut 35 mm × the tape width to include 10 mm seam allowance at each short end,
-while the preview shows the visible width. Zipper preview width is
-`tape width - 2 × 10 mm`, so a 33.3 mm tape shows as 13.3 mm after the standard seam
-allowance. Straight edges only, in this version.
+the lateral surface unrolls into the gusset. Volume is derived from the side profile and
+thickness (`1 L = 1,000,000 mm³`).
+
+For a frame bag the lateral surface is a padded perimeter strip (outer strip + foam + inner
+strip). The photo-side panel is split by the zipper feature, parallel to the topmost edge
+at a user-adjustable inset (default 25.4 mm). The tape stops a fabric tab short of each end
+(15 mm finished by default); the tab is cut 35 mm × the tape width to include 10 mm seam
+allowance at each short end, while the preview shows the visible width.
+
+For a top tube bag the side panels stay whole. The perimeter is split into a zipper arc and
+a bottom arc. The zipper arc is twice the bag width (two half-width zip-panel strips) and
+the bottom arc is one full-width bottom panel. The two arcs are joined at the ends of the
+zipper run. The zipper sits at the middle of the zip panel; its ends are caught in those
+transverse seams.
+
+Zipper preview width is `tape width - 2 × 10 mm`, so a 33.3 mm tape shows as 13.3 mm after
+the standard seam allowance. Straight edges only, in this version.
 
 ## Tech
 

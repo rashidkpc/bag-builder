@@ -1,16 +1,31 @@
 import { create } from 'zustand'
 import { FEATURE_FLAGS } from '../featureFlags'
-import { DEFAULT_VELCRO_WIDTH_MM, FEATURE_POINTS, measurementsMatch } from '../model'
+import { bagTypeDefinition, featureExistsForBag } from '../bagTypes'
+import {
+  DEFAULT_VELCRO_WIDTH_MM,
+  FEATURE_POINTS,
+  PULL_TAB_WIDTH_MM,
+  TOP_TUBE_ZIPPER_GARAGE_MM,
+  measurementsMatch,
+  referenceLineComplete,
+  referenceLineFromCalibration,
+  referenceLinePx,
+} from '../model'
 import type {
   BagFeature,
-  Calibration,
+  BagType,
   ConfirmedMeasurements,
   FeatureKind,
   ImageInfo,
+  ReferenceLine,
   StoredProject,
 } from '../model'
 import type { Pt } from '../geometry/types'
-import { topMostEdgeIndex } from '../geometry/polygon'
+import {
+  defaultTopTubeZipperSpan,
+  topTubePullEnd,
+  topTubeSpan,
+} from '../geometry/topTube'
 import { LACE_TARGET_SPACING_MM, LACE_TAB_WIDTH_MM } from '../geometry/lace'
 import {
   ZIPPER_END_FABRIC_MM,
@@ -27,17 +42,24 @@ const COLOR_COALESCE_MS = 1500
 
 /** Feature kinds that may appear only once in a project. */
 function isSingleInstance(kind: FeatureKind): boolean {
-  return kind === 'hydration-port' || kind === 'zipper-garage'
+  return (
+    kind === 'hydration-port' ||
+    kind === 'zipper-garage' ||
+    kind === 'zipper' ||
+    kind === 'perimeter-zipper' ||
+    kind === 'perimeter-zipper-garage' ||
+    kind === 'perimeter-zipper-pull'
+  )
 }
 
 /**
  * Everything that belongs to the saved project. Undo/redo snapshots this whole
- * object, so any edit — polygon, calibration, dimensions, features, colours —
- * is revertible regardless of which control produced it.
+ * object, so any edit — polygon, reference line, dimensions, features, colours
+ * — is revertible regardless of which control produced it.
  */
 export interface ProjectSnapshot {
   polygon: Pt[]
-  calibration: Calibration | null
+  referenceLine: ReferenceLine | null
   thicknessMm: number
   features: BagFeature[]
   velcroWidthMm: number
@@ -50,10 +72,15 @@ export interface PendingFeature {
   points: Pt[]
   /** When set, completing placement updates this feature instead of adding one. */
   editId?: string
+  /** Top-tube garage placement: which end of the zipper was clicked. */
+  garageEnd?: 'start' | 'end'
 }
 
-/** What section 3 is currently editing. The bag body is the outline itself. */
-export type EditTarget = { kind: 'body' } | { kind: 'feature'; id: string }
+/** What the stage is currently editing. The bag body is the outline itself. */
+export type EditTarget =
+  | { kind: 'body' }
+  | { kind: 'reference' }
+  | { kind: 'feature'; id: string }
 
 /** Keep an open editor across undo/redo when its subject still exists. */
 function preserveTarget(
@@ -61,13 +88,13 @@ function preserveTarget(
   features: BagFeature[],
 ): EditTarget | null {
   if (!target) return null
-  if (target.kind === 'body') return target
+  if (target.kind === 'body' || target.kind === 'reference') return target
   return features.some((f) => f.id === target.id) ? target : null
 }
 
 interface SnapshotSource {
   polygon: Pt[]
-  calibration: Calibration | null
+  referenceLine: ReferenceLine | null
   thicknessMm: number
   features: BagFeature[]
   velcroWidthMm: number
@@ -78,7 +105,7 @@ interface SnapshotSource {
 function snapshotOf(s: SnapshotSource): ProjectSnapshot {
   return {
     polygon: s.polygon,
-    calibration: s.calibration,
+    referenceLine: s.referenceLine,
     thicknessMm: s.thicknessMm,
     features: s.features,
     velcroWidthMm: s.velcroWidthMm,
@@ -102,16 +129,25 @@ function samePolygon(a: Pt[], b: Pt[]): boolean {
   return a.every((p, i) => samePoint(p, b[i]))
 }
 
-function sameCalibration(a: Calibration | null, b: Calibration | null): boolean {
+function sameReferenceLine(
+  a: ReferenceLine | null,
+  b: ReferenceLine | null,
+): boolean {
   if (a === b) return true
   if (!a || !b) return false
-  return a.edge === b.edge && a.lengthMm === b.lengthMm
+  return (
+    samePoint(a.a, b.a) && samePoint(a.b, b.b) && a.lengthMm === b.lengthMm
+  )
 }
 
 function sameFeature(a: BagFeature, b: BagFeature): boolean {
   if (a === b) return true
   if (a.id !== b.id || a.kind !== b.kind) return false
   if (a.insetMm !== b.insetMm || a.widthMm !== b.widthMm) return false
+  if (a.garageEnd !== b.garageEnd || a.garageLengthMm !== b.garageLengthMm) {
+    return false
+  }
+  if (a.pullEnd !== b.pullEnd) return false
   if (a.newSideNormal?.x !== b.newSideNormal?.x) return false
   if (a.newSideNormal?.y !== b.newSideNormal?.y) return false
   if (a.points.length !== b.points.length) return false
@@ -138,7 +174,7 @@ function sameSnapshot(a: ProjectSnapshot, b: ProjectSnapshot): boolean {
     a.velcroWidthMm === b.velcroWidthMm &&
     a.mirrorSplitsToFarSide === b.mirrorSplitsToFarSide &&
     samePolygon(a.polygon, b.polygon) &&
-    sameCalibration(a.calibration, b.calibration) &&
+    sameReferenceLine(a.referenceLine, b.referenceLine) &&
     sameFeatures(a.features, b.features) &&
     sameColors(a.patternColors, b.patternColors)
   )
@@ -170,9 +206,13 @@ function resetHistoryTransient(): void {
 }
 
 interface ProjectStore {
+  /** null while the intro screen is choosing a type. */
+  bagType: BagType | null
   image: ImageInfo | null
   polygon: Pt[]
-  calibration: Calibration | null
+  referenceLine: ReferenceLine | null
+  /** First click while drawing a new reference line. */
+  pendingReferencePoint: Pt | null
   thicknessMm: number
   features: BagFeature[]
   pendingFeature: PendingFeature | null
@@ -189,6 +229,8 @@ interface ProjectStore {
   past: ProjectSnapshot[]
   /** Document snapshots for redo, next first. */
   future: ProjectSnapshot[]
+  /** Choose a bag type from the intro screen and start a fresh project. */
+  chooseBagType: (bagType: BagType) => void
   setImage: (image: ImageInfo) => void
   addVertex: (p: Pt) => void
   /** Insert a vertex at `at` (0..length); used when splitting an edge. */
@@ -197,9 +239,21 @@ interface ProjectStore {
   setPolygon: (pts: Pt[]) => void
   removeVertex: (i: number) => void
   clearPolygon: () => void
-  setCalibration: (c: Calibration | null, coalesceKey?: string) => void
+  /** Replace the reference line, keeping its measured length if none is given. */
+  setReferenceLine: (
+    line: ReferenceLine | null,
+    coalesceKey?: string,
+  ) => void
+  /** Set the reference line's real-world length. */
+  setReferenceLength: (lengthMm: number) => void
+  /** Start drawing or editing the reference line. */
+  startEditReference: () => void
+  /** First click while drawing a new reference line. */
+  setPendingReferencePoint: (p: Pt | null) => void
+  /** Move from a completed reference line into the required body outline. */
+  continueToBody: () => void
   setThickness: (mm: number) => void
-  /** Confirm the current reference edge, measured length and bag thickness. */
+  /** Confirm the reference line and bag thickness. */
   confirmMeasurements: () => void
   /** Reopen the measurement fields after a confirmation. */
   unconfirmMeasurements: () => void
@@ -214,7 +268,10 @@ interface ProjectStore {
   undo: () => void
   redo: () => void
   startFeature: (kind: FeatureKind) => void
-  addFeaturePoint: (p: Pt, meta?: { newSideNormal?: Pt }) => void
+  addFeaturePoint: (
+    p: Pt,
+    meta?: { newSideNormal?: Pt; garageEnd?: 'start' | 'end' },
+  ) => void
   /** Update the live second anchor while drawing a garage or split. */
   setPendingPreviewPoint: (p: Pt | null) => void
   cancelFeature: () => void
@@ -227,16 +284,26 @@ interface ProjectStore {
   stopEdit: () => void
   /** Re-enter placement to move an existing feature's anchor points. */
   startFeatureEdit: (id: string) => void
-  /** Add the zipper at its default 1 in inset (one per project). */
+  /** Add the bag type's zipper (one per project). */
   addZipper: () => void
+  /** Add a top-tube zipper pull tab, opposite the garage. */
+  addZipperPull: () => void
+  /** Set the pull-tab end used when there is no garage. */
+  setPullEnd: (id: string, end: 'start' | 'end') => void
   /** Move the zipper to a new inset from the top edge, in mm. */
   setZipperInset: (id: string, insetMm: number) => void
+  /** Set the two outline endpoints of a top-tube perimeter zipper. */
+  setZipperSpan: (id: string, a: Pt, b: Pt) => void
   /** Set the zipper's total tape width, in mm. */
   setZipperWidth: (id: string, widthMm: number) => void
   /** Set the fabric tab length at each end of the zipper, in mm. */
   setZipperEndFabric: (id: string, endFabricMm: number) => void
   /** Set the width of a velcro strap or lace-on webbing, in mm. */
   setFeatureWidth: (id: string, widthMm: number) => void
+  /** Set which end of a top-tube perimeter zipper the garage covers. */
+  setGarageEnd: (id: string, end: 'start' | 'end') => void
+  /** Set the length of a top-tube zipper garage flap, in mm. */
+  setGarageLength: (id: string, lengthMm: number) => void
   /** Set the target centre-to-centre spacing of a lace-on feature, in mm. */
   setFeatureSpacing: (id: string, spacingMm: number) => void
   hydrate: (data: Partial<StoredProject> & { image?: ImageInfo | null }) => void
@@ -271,9 +338,11 @@ function nextHistory(
 }
 
 export const useProjectStore = create<ProjectStore>((set, get) => ({
+  bagType: null,
   image: null,
   polygon: [],
-  calibration: null,
+  referenceLine: null,
+  pendingReferencePoint: null,
   thicknessMm: DEFAULT_THICKNESS_MM,
   features: [],
   pendingFeature: null,
@@ -286,24 +355,46 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   past: [],
   future: [],
 
-  setImage: (image) => {
+  chooseBagType: (bagType) => {
     resetHistoryTransient()
     set({
-      image,
+      bagType,
+      image: null,
       polygon: [],
-      calibration: null,
+      referenceLine: null,
+      pendingReferencePoint: null,
       past: [],
       future: [],
       features: [],
       pendingFeature: null,
       pendingPreviewPoint: null,
-      // A fresh photo starts in the outline editor.
-      editingTarget: { kind: 'body' },
-      velcroWidthMm: DEFAULT_VELCRO_WIDTH_MM,
+      editingTarget: null,
+      velcroWidthMm: bagTypeDefinition(bagType).defaultVelcroWidthMm,
       mirrorSplitsToFarSide: false,
       patternColors: {},
       confirmedMeasurements: null,
     })
+  },
+
+  setImage: (image) => {
+    resetHistoryTransient()
+    set((s) => ({
+      image,
+      polygon: [],
+      referenceLine: null,
+      pendingReferencePoint: null,
+      past: [],
+      future: [],
+      features: [],
+      pendingFeature: null,
+      pendingPreviewPoint: null,
+      // A fresh photo starts by measuring the reference line.
+      editingTarget: { kind: 'reference' },
+      velcroWidthMm: bagTypeDefinition(s.bagType).defaultVelcroWidthMm,
+      mirrorSplitsToFarSide: false,
+      patternColors: {},
+      confirmedMeasurements: null,
+    }))
   },
 
   addVertex: (p) =>
@@ -316,12 +407,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set((s) => {
       const index = Math.max(0, Math.min(at, s.polygon.length))
       const polygon = [...s.polygon.slice(0, index), p, ...s.polygon.slice(index)]
-      let calibration = s.calibration
-      // Inserting at `index` splits edge index-1; edges at/after `index` shift up.
-      if (calibration && calibration.edge >= index && index < s.polygon.length) {
-        calibration = { ...calibration, edge: calibration.edge + 1 }
-      }
-      return { ...nextHistory(s), polygon, calibration }
+      return { ...nextHistory(s), polygon }
     }),
 
   moveVertex: (i, p) =>
@@ -344,40 +430,75 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set((s) => {
       if (i < 0 || i >= s.polygon.length) return {}
       const polygon = s.polygon.filter((_, j) => j !== i)
-      let calibration = s.calibration
-      if (calibration) {
-        let edge = calibration.edge
-        if (edge === i) edge = Math.max(0, i - 1)
-        else if (edge > i) edge -= 1
-        if (polygon.length < 2) {
-          calibration = null
-        } else {
-          if (edge >= polygon.length) edge = topMostEdgeIndex(polygon)
-          if (edge !== calibration.edge) calibration = { ...calibration, edge }
-        }
-      }
-      return { ...nextHistory(s), polygon, calibration }
+      return { ...nextHistory(s), polygon }
     }),
 
   clearPolygon: () =>
     set((s) => {
-      if (s.polygon.length === 0 && !s.calibration) return {}
+      if (s.polygon.length === 0) return {}
       return {
         ...nextHistory(s),
         polygon: [],
-        calibration: null,
         pendingFeature: null,
         pendingPreviewPoint: null,
-        editingTarget: s.image ? { kind: 'body' } : null,
+        editingTarget: s.image
+          ? referenceLineComplete(s.referenceLine)
+            ? { kind: 'body' }
+            : { kind: 'reference' }
+          : null,
         confirmedMeasurements: null,
       }
     }),
 
-  setCalibration: (calibration, coalesceKey = 'calibration') =>
+  setReferenceLine: (referenceLine, coalesceKey = 'reference-line') =>
     set((s) => {
-      if (sameCalibration(s.calibration, calibration)) return {}
-      return { ...nextHistory(s, coalesceKey), calibration, confirmedMeasurements: null }
+      if (sameReferenceLine(s.referenceLine, referenceLine)) return {}
+      return {
+        ...nextHistory(s, coalesceKey),
+        referenceLine,
+        pendingReferencePoint: null,
+        confirmedMeasurements: null,
+      }
     }),
+
+  setReferenceLength: (lengthMm) =>
+    set((s) => {
+      if (!Number.isFinite(lengthMm)) return {}
+      const length = Math.max(0, lengthMm)
+      if (!s.referenceLine || s.referenceLine.lengthMm === length) return {}
+      return {
+        ...nextHistory(s, 'reference-length'),
+        referenceLine: { ...s.referenceLine, lengthMm: length },
+        confirmedMeasurements: null,
+      }
+    }),
+
+  startEditReference: () =>
+    set({
+      editingTarget: { kind: 'reference' },
+      pendingFeature: null,
+      pendingPreviewPoint: null,
+      pendingReferencePoint: null,
+    }),
+
+  setPendingReferencePoint: (pendingReferencePoint) =>
+    set((s) =>
+      s.pendingReferencePoint === pendingReferencePoint
+        ? {}
+        : { pendingReferencePoint },
+    ),
+
+  continueToBody: () =>
+    set((s) =>
+      referenceLineComplete(s.referenceLine)
+        ? {
+            editingTarget: { kind: 'body' },
+            pendingReferencePoint: null,
+            pendingFeature: null,
+            pendingPreviewPoint: null,
+          }
+        : {},
+    ),
 
   setThickness: (thicknessMm) =>
     set((s) => {
@@ -388,19 +509,16 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   confirmMeasurements: () =>
     set((s) => {
       if (
-        !s.calibration ||
-        s.calibration.edge < 0 ||
-        s.calibration.edge >= s.polygon.length ||
-        !(s.calibration.lengthMm > 0) ||
+        !referenceLineComplete(s.referenceLine) ||
         !(s.thicknessMm > 0) ||
-        measurementsMatch(s.confirmedMeasurements, s.calibration, s.thicknessMm)
+        measurementsMatch(s.confirmedMeasurements, s.referenceLine, s.thicknessMm)
       ) {
         return {}
       }
       return {
         confirmedMeasurements: {
-          edge: s.calibration.edge,
-          lengthMm: s.calibration.lengthMm,
+          referenceLengthMm: s.referenceLine!.lengthMm,
+          referenceLengthPx: referenceLinePx(s.referenceLine!),
           thicknessMm: s.thicknessMm,
         },
       }
@@ -457,7 +575,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       if (s.past.length === 0) return {}
       const previous = s.past[s.past.length - 1]
       const keepMeasurements =
-        sameCalibration(s.calibration, previous.calibration) &&
+        sameReferenceLine(s.referenceLine, previous.referenceLine) &&
         s.thicknessMm === previous.thicknessMm
       return {
         ...snapshotOf(previous),
@@ -477,7 +595,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       if (s.future.length === 0) return {}
       const next = s.future[0]
       const keepMeasurements =
-        sameCalibration(s.calibration, next.calibration) &&
+        sameReferenceLine(s.referenceLine, next.referenceLine) &&
         s.thicknessMm === next.thicknessMm
       return {
         ...snapshotOf(next),
@@ -493,9 +611,20 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
   startFeature: (kind) =>
     set((s) => {
-      // The zipper is added directly, not by clicking the outline.
-      if (kind === 'zipper') return {}
+      // Only offer features that belong to this bag type.
+      if (kind === 'perimeter-zipper' || !featureExistsForBag(s.bagType, kind)) {
+        return {}
+      }
+      // The frame zipper and top-tube pull tab are added directly, not by
+      // clicking the outline.
+      if (kind === 'zipper' || kind === 'perimeter-zipper-pull') return {}
       if (kind === 'split-piece' && !FEATURE_FLAGS.splits) return {}
+      if (
+        kind === 'perimeter-zipper-garage' &&
+        !s.features.some((feature) => feature.kind === 'perimeter-zipper')
+      ) {
+        return {}
+      }
       if (isSingleInstance(kind)) {
         const existing = s.features.find((f) => f.kind === kind)
         if (existing) {
@@ -547,6 +676,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
             ...feature,
             points: anchorPoints,
             newSideNormal: meta?.newSideNormal ?? feature.newSideNormal,
+            garageEnd: meta?.garageEnd ?? feature.garageEnd,
           }
         })
         if (matched) {
@@ -565,13 +695,20 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         points: anchorPoints,
       }
       if (s.pendingFeature.kind === 'velcro-strap') {
-        feature.widthMm = s.velcroWidthMm > 0 ? s.velcroWidthMm : DEFAULT_VELCRO_WIDTH_MM
+        feature.widthMm =
+          s.velcroWidthMm > 0
+            ? s.velcroWidthMm
+            : bagTypeDefinition(s.bagType).defaultVelcroWidthMm
       }
       if (s.pendingFeature.kind === 'lace-on') {
         feature.widthMm = LACE_TAB_WIDTH_MM
       }
       if (s.pendingFeature.kind === 'split-piece' && meta?.newSideNormal) {
         feature.newSideNormal = meta.newSideNormal
+      }
+      if (s.pendingFeature.kind === 'perimeter-zipper-garage') {
+        feature.garageEnd = meta?.garageEnd ?? 'end'
+        feature.garageLengthMm = TOP_TUBE_ZIPPER_GARAGE_MM
       }
       return {
         ...history,
@@ -595,29 +732,57 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
   removeFeature: (id) =>
     set((s) => {
-      if (!s.features.some((f) => f.id === id)) return {}
+      const target = s.features.find((f) => f.id === id)
+      if (!target) return {}
       const history = nextHistory(s)
+      const removed = new Set(
+        target.kind === 'perimeter-zipper'
+          ? [
+              id,
+              ...s.features
+                .filter(
+                  (f) =>
+                    f.kind === 'perimeter-zipper-garage' ||
+                    f.kind === 'perimeter-zipper-pull',
+                )
+                .map((f) => f.id),
+            ]
+          : [id],
+      )
       const patternColors = { ...s.patternColors }
       for (const key of Object.keys(patternColors)) {
-        if (key === id || key.startsWith(`${id}:`)) delete patternColors[key]
+        if (
+          [...removed].some(
+            (removedId) =>
+              key === removedId || key.startsWith(`${removedId}:`),
+          )
+        ) {
+          delete patternColors[key]
+        }
       }
       return {
         ...history,
-        features: s.features.filter((f) => f.id !== id),
+        features: s.features.filter((f) => !removed.has(f.id)),
         patternColors,
         editingTarget:
-          s.editingTarget?.kind === 'feature' && s.editingTarget.id === id
+          s.editingTarget?.kind === 'feature' &&
+          removed.has(s.editingTarget.id)
             ? null
             : s.editingTarget,
       }
     }),
 
   startEditBody: () =>
-    set({
-      editingTarget: { kind: 'body' },
-      pendingFeature: null,
-      pendingPreviewPoint: null,
-    }),
+    set((s) =>
+      referenceLineComplete(s.referenceLine)
+        ? {
+            editingTarget: { kind: 'body' },
+            pendingReferencePoint: null,
+            pendingFeature: null,
+            pendingPreviewPoint: null,
+          }
+        : {},
+    ),
 
   startEdit: (id) =>
     set((s) => {
@@ -637,12 +802,20 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       }
     }),
 
-  stopEdit: () => set({ editingTarget: null }),
+  stopEdit: () =>
+    set({ editingTarget: null, pendingReferencePoint: null }),
 
   startFeatureEdit: (id) =>
     set((s) => {
       const feature = s.features.find((f) => f.id === id)
-      if (!feature || feature.kind === 'zipper') return {}
+      if (
+        !feature ||
+        feature.kind === 'zipper' ||
+        feature.kind === 'perimeter-zipper' ||
+        feature.kind === 'perimeter-zipper-pull'
+      ) {
+        return {}
+      }
       return {
         pendingFeature: { kind: feature.kind, points: [], editId: id },
         pendingPreviewPoint: null,
@@ -653,7 +826,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   addZipper: () =>
     set((s) => {
       if (s.polygon.length < 3) return {}
-      const existing = s.features.find((f) => f.kind === 'zipper')
+      const type = bagTypeDefinition(s.bagType)
+      const zipperKind: FeatureKind = type.id === 'top-tube' ? 'perimeter-zipper' : 'zipper'
+      if (!type.featureKinds.includes(zipperKind)) return {}
+
+      const existing = s.features.find((f) => f.kind === zipperKind)
       if (existing) {
         return {
           editingTarget: { kind: 'feature', id: existing.id },
@@ -665,11 +842,17 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       const history = nextHistory(s)
       const feature: BagFeature = {
         id: makeFeatureId(),
-        kind: 'zipper',
+        kind: zipperKind,
         points: [],
-        insetMm: ZIPPER_INSET_MM,
         widthMm: ZIPPER_WIDTH_MM,
-        endFabricMm: ZIPPER_END_FABRIC_MM,
+      }
+      if (zipperKind === 'perimeter-zipper') {
+        const span = defaultTopTubeZipperSpan(s.polygon)
+        if (!span) return {}
+        feature.points = span
+      } else {
+        feature.insetMm = ZIPPER_INSET_MM
+        feature.endFabricMm = ZIPPER_END_FABRIC_MM
       }
       return {
         ...history,
@@ -677,6 +860,57 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         editingTarget: { kind: 'feature', id: feature.id },
         pendingFeature: null,
         pendingPreviewPoint: null,
+      }
+    }),
+
+  addZipperPull: () =>
+    set((s) => {
+      const zipper = s.features.find(
+        (feature) => feature.kind === 'perimeter-zipper',
+      )
+      if (!zipper || zipper.points.length < 2) return {}
+      const existing = s.features.find(
+        (feature) => feature.kind === 'perimeter-zipper-pull',
+      )
+      if (existing) {
+        return {
+          editingTarget: { kind: 'feature', id: existing.id },
+          pendingFeature: null,
+          pendingPreviewPoint: null,
+        }
+      }
+      const end = topTubePullEnd(s.features)
+      const point = zipper.points[end === 'start' ? 0 : 1]
+      if (!point) return {}
+      const feature: BagFeature = {
+        id: makeFeatureId(),
+        kind: 'perimeter-zipper-pull',
+        points: [{ ...point }],
+        widthMm: PULL_TAB_WIDTH_MM,
+        pullEnd: end,
+      }
+      return {
+        ...nextHistory(s),
+        features: [...s.features, feature],
+        editingTarget: { kind: 'feature', id: feature.id },
+        pendingFeature: null,
+        pendingPreviewPoint: null,
+      }
+    }),
+
+  setPullEnd: (id, end) =>
+    set((s) => {
+      const feature = s.features.find(
+        (f) => f.id === id && f.kind === 'perimeter-zipper-pull',
+      )
+      if (!feature || feature.pullEnd === end) return {}
+      return {
+        ...nextHistory(s, `pull-end:${id}`),
+        features: s.features.map((item) =>
+          item.id === id && item.kind === 'perimeter-zipper-pull'
+            ? { ...item, pullEnd: end }
+            : item,
+        ),
       }
     }),
 
@@ -694,16 +928,50 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       }
     }),
 
+  setZipperSpan: (id, a, b) =>
+    set((s) => {
+      const feature = s.features.find(
+        (f) => f.id === id && f.kind === 'perimeter-zipper',
+      )
+      if (!feature) return {}
+      const span = topTubeSpan(s.polygon, { ...feature, points: [a, b] })
+      if (!span) return {}
+      if (
+        feature.points.length === 2 &&
+        feature.points[0].x === a.x &&
+        feature.points[0].y === a.y &&
+        feature.points[1].x === b.x &&
+        feature.points[1].y === b.y
+      ) {
+        return {}
+      }
+      return {
+        ...nextHistory(s, `zipper-span:${id}`),
+        features: s.features.map((item) =>
+          item.id === id && item.kind === 'perimeter-zipper'
+            ? { ...item, points: [a, b] }
+            : item,
+        ),
+      }
+    }),
+
   setZipperWidth: (id, widthMm) =>
     set((s) => {
       if (!Number.isFinite(widthMm)) return {}
       const width = Math.max(1, widthMm)
-      const feature = s.features.find((f) => f.id === id && f.kind === 'zipper')
+      const feature = s.features.find(
+        (f) =>
+          f.id === id &&
+          (f.kind === 'zipper' || f.kind === 'perimeter-zipper'),
+      )
       if (!feature || feature.widthMm === width) return {}
       return {
         ...nextHistory(s, `zipper-width:${id}`),
         features: s.features.map((f) =>
-          f.id === id && f.kind === 'zipper' ? { ...f, widthMm: width } : f,
+          f.id === id &&
+          (f.kind === 'zipper' || f.kind === 'perimeter-zipper')
+            ? { ...f, widthMm: width }
+            : f,
         ),
       }
     }),
@@ -731,20 +999,75 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       const feature = s.features.find(
         (f) =>
           f.id === id &&
-          (f.kind === 'velcro-strap' || f.kind === 'lace-on'),
+          (f.kind === 'velcro-strap' ||
+            f.kind === 'lace-on' ||
+            f.kind === 'perimeter-zipper-pull'),
       )
       if (!feature) return {}
       const current =
         feature.widthMm ??
-        (feature.kind === 'lace-on' ? LACE_TAB_WIDTH_MM : undefined)
+        (feature.kind === 'lace-on'
+          ? LACE_TAB_WIDTH_MM
+          : feature.kind === 'perimeter-zipper-pull'
+            ? PULL_TAB_WIDTH_MM
+            : undefined)
       if (current === width) return {}
       return {
         ...nextHistory(s, `feature-width:${id}`),
         features: s.features.map((f) =>
           f.id === id &&
-          (f.kind === 'velcro-strap' || f.kind === 'lace-on')
+          (f.kind === 'velcro-strap' ||
+            f.kind === 'lace-on' ||
+            f.kind === 'perimeter-zipper-pull')
             ? { ...f, widthMm: width }
             : f,
+        ),
+      }
+    }),
+
+  setGarageEnd: (id, end) =>
+    set((s) => {
+      const feature = s.features.find(
+        (f) => f.id === id && f.kind === 'perimeter-zipper-garage',
+      )
+      const zipper = s.features.find((f) => f.kind === 'perimeter-zipper')
+      if (!feature || !zipper || zipper.points.length < 2) return {}
+      const point = zipper.points[end === 'start' ? 0 : 1]
+      if (!point) return {}
+      if (
+        feature.garageEnd === end &&
+        feature.points.length === 1 &&
+        feature.points[0].x === point.x &&
+        feature.points[0].y === point.y
+      ) {
+        return {}
+      }
+      return {
+        ...nextHistory(s, `garage-end:${id}`),
+        features: s.features.map((item) =>
+          item.id === id && item.kind === 'perimeter-zipper-garage'
+            ? { ...item, points: [{ ...point }], garageEnd: end }
+            : item,
+        ),
+      }
+    }),
+
+  setGarageLength: (id, lengthMm) =>
+    set((s) => {
+      if (!Number.isFinite(lengthMm)) return {}
+      const length = Math.max(1, lengthMm)
+      const feature = s.features.find(
+        (f) => f.id === id && f.kind === 'perimeter-zipper-garage',
+      )
+      if (!feature) return {}
+      const current = feature.garageLengthMm ?? TOP_TUBE_ZIPPER_GARAGE_MM
+      if (current === length) return {}
+      return {
+        ...nextHistory(s, `garage-length:${id}`),
+        features: s.features.map((item) =>
+          item.id === id && item.kind === 'perimeter-zipper-garage'
+            ? { ...item, garageLengthMm: length }
+            : item,
         ),
       }
     }),
@@ -767,37 +1090,63 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   hydrate: (data) => {
     resetHistoryTransient()
     set((s) => {
+      const bagType = data.bagType ?? s.bagType ?? 'frame'
+      const type = bagTypeDefinition(bagType)
       const image = data.image !== undefined ? data.image : s.image
       const polygon = data.polygon ?? s.polygon
-      const calibration =
-        data.calibration !== undefined ? data.calibration : s.calibration
+      const referenceLine =
+        data.referenceLine !== undefined
+          ? data.referenceLine
+          : data.calibration !== undefined
+            ? referenceLineFromCalibration(polygon, data.calibration)
+            : s.referenceLine
       const thicknessMm = data.thicknessMm ?? s.thicknessMm
       const confirmed = data.confirmedMeasurements ?? null
       const confirmedMeasurements =
-        calibration != null &&
-        calibration.edge >= 0 &&
-        calibration.edge < polygon.length &&
+        referenceLineComplete(referenceLine) &&
         thicknessMm > 0 &&
-        measurementsMatch(confirmed, calibration, thicknessMm)
+        measurementsMatch(confirmed, referenceLine, thicknessMm)
           ? confirmed
           : null
-      const editingTarget: EditTarget | null =
-        image && polygon.length < 3 ? { kind: 'body' } : null
+      const editingTarget: EditTarget | null = !image
+        ? null
+        : !referenceLineComplete(referenceLine)
+          ? { kind: 'reference' }
+          : polygon.length < 3
+            ? { kind: 'body' }
+            : null
       const seenSingle = new Set<FeatureKind>()
-      const features = (data.features ?? s.features).filter((feature) => {
-        if (!isSingleInstance(feature.kind)) return true
-        if (seenSingle.has(feature.kind)) return false
-        seenSingle.add(feature.kind)
-        return true
-      })
+      const features = (data.features ?? s.features)
+        .filter((feature) => type.featureKinds.includes(feature.kind))
+        .filter((feature) => {
+          if (!isSingleInstance(feature.kind)) return true
+          if (seenSingle.has(feature.kind)) return false
+          seenSingle.add(feature.kind)
+          return true
+        })
+        .map((feature) => {
+          if (
+            bagType === 'top-tube' &&
+            feature.kind === 'perimeter-zipper' &&
+            feature.points.length < 2
+          ) {
+            const span = defaultTopTubeZipperSpan(polygon)
+            return span ? { ...feature, points: span } : feature
+          }
+          return feature
+        })
       return {
+        bagType,
         image,
         polygon,
-        calibration,
+        referenceLine,
+        pendingReferencePoint: null,
         thicknessMm,
         confirmedMeasurements,
         features,
-        velcroWidthMm: data.velcroWidthMm ?? s.velcroWidthMm,
+        velcroWidthMm:
+          data.velcroWidthMm ??
+          (data.bagType ? type.defaultVelcroWidthMm : s.velcroWidthMm),
         mirrorSplitsToFarSide:
           data.mirrorSplitsToFarSide ?? s.mirrorSplitsToFarSide,
         patternColors: data.patternColors ?? s.patternColors,
@@ -813,9 +1162,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   reset: () => {
     resetHistoryTransient()
     set({
+      bagType: null,
       image: null,
       polygon: [],
-      calibration: null,
+      referenceLine: null,
+      pendingReferencePoint: null,
       thicknessMm: DEFAULT_THICKNESS_MM,
       features: [],
       pendingFeature: null,

@@ -5,7 +5,8 @@ import {
   SEAM_ALLOWANCE_MM,
   VELCRO_STRAP_HEIGHT_MM,
 } from '../model'
-import type { BagFeature, Calibration } from '../model'
+import type { BagFeature, ReferenceLine } from '../model'
+import { referenceLineComplete } from '../model'
 import type { UnitSystem } from '../lib/units'
 import { formatLength } from '../lib/units'
 import type { Pt } from '../geometry/types'
@@ -37,7 +38,15 @@ import {
 } from '../geometry/lace'
 import { PANEL_KEY, UPPER_KEY, patternColorFor } from '../patternColors'
 import { offsetPolygonMm } from './offset'
-import { boundsOf, pieceDimensions } from './dimensions'
+import { boundsOf } from './dimensions'
+import {
+  makePiece,
+  markAtPoint,
+  mirrorPiece,
+  mirrorPoint,
+  mirrorPolygon,
+  placementsForPiece,
+} from './shared'
 import {
   FABRIC_WIDTH_MM,
   estimateFabricLayout,
@@ -49,15 +58,12 @@ import {
   perimeterStation,
   stripNotches,
   type MarkSeed,
-  type PatternMark,
 } from './marks'
 import type {
   AssemblyStep,
   PatternBomItem,
   PatternBuildResult,
   PatternDocument,
-  PatternGroup,
-  PatternNotch,
   PatternPiece,
   PatternPlacementGuide,
   PatternSpecialSeam,
@@ -93,7 +99,7 @@ interface LaceGuideData {
 export interface BuildPatternInput {
   polygon: Pt[]
   features: BagFeature[]
-  calibration: Calibration | null
+  referenceLine: ReferenceLine | null
   thicknessMm: number
   velcroWidthMm: number
   mirrorSplitsToFarSide: boolean
@@ -160,116 +166,6 @@ function lineOverlapSegments(
   }))
 }
 
-function cutFor(seam: Pt[], name: string): Pt[] {
-  const cut = offsetPolygonMm(seam, SA)
-  if (!cut) {
-    throw new Error(`Could not add the ${SA} mm seam allowance to ${name}.`)
-  }
-  return cut
-}
-
-function markAtPoint(
-  point: Pt,
-  polygon: Pt[],
-  marks: PatternMark[],
-): PatternMark | null {
-  const station = perimeterStation(polygon, point)
-  if (station == null) return null
-  return (
-    marks.find(
-      (mark) =>
-        mark.kind === 'perimeter' &&
-        mark.stationMm != null &&
-        Math.abs(mark.stationMm - station) <= 0.5,
-    ) ?? null
-  )
-}
-
-function placementsForPiece(
-  piece: Pt[],
-  guides: PatternPlacementGuide[],
-  toleranceMm = 1.5,
-): PatternPlacementGuide[] {
-  return guides.filter((guide) => {
-    const hit = nearestOnBoundary(piece, guide.point)
-    return hit != null && hit.dist <= toleranceMm
-  })
-}
-
-function mirrorPoint(point: Pt, axisX: number): Pt {
-  return { x: 2 * axisX - point.x, y: point.y }
-}
-
-function mirrorPolygon(poly: Pt[], axisX: number): Pt[] {
-  return poly.map((point) => mirrorPoint(point, axisX))
-}
-
-function mirrorPiece(piece: PatternPiece, axisX: number): PatternPiece {
-  const seam = mirrorPolygon(piece.seam, axisX)
-  const cut = mirrorPolygon(piece.cut, axisX)
-  return {
-    ...piece,
-    seam,
-    cut,
-    notches: piece.notches.map((notch) => ({
-      ...notch,
-      point: mirrorPoint(notch.point, axisX),
-      direction: { x: -notch.direction.x, y: notch.direction.y },
-      cornerDirection: notch.cornerDirection
-        ? { x: -notch.cornerDirection.x, y: notch.cornerDirection.y }
-        : undefined,
-    })),
-    placements: piece.placements.map((placement) => ({
-      ...placement,
-      point: mirrorPoint(placement.point, axisX),
-      normal: { x: -placement.normal.x, y: placement.normal.y },
-      footprints: placement.footprints.map((footprint) =>
-        mirrorPolygon(footprint, axisX),
-      ),
-    })),
-    specialSeams: piece.specialSeams.map((seamMark) => ({
-      ...seamMark,
-      a: mirrorPoint(seamMark.a, axisX),
-      b: mirrorPoint(seamMark.b, axisX),
-    })),
-    mirrored: true,
-    notes: [...piece.notes, 'Mirror-reversed horizontally for the far side.'],
-    dimensions: pieceDimensions(cut),
-  }
-}
-
-function makePiece(args: {
-  id: string
-  name: string
-  group: PatternGroup
-  colorKey?: string
-  seam: Pt[]
-  notches: PatternNotch[]
-  placements?: PatternPlacementGuide[]
-  specialSeams?: PatternSpecialSeam[]
-  notes?: string[]
-  cut?: Pt[]
-  quantity?: number
-}): PatternPiece {
-  const cut = args.cut ?? cutFor(args.seam, args.name)
-  return {
-    id: args.id,
-    name: args.name,
-    group: args.group,
-    quantity: args.quantity ?? 1,
-    material: 'Fabric',
-    colorKey: args.colorKey,
-    seam: args.seam,
-    cut,
-    notches: args.notches,
-    placements: args.placements ?? [],
-    specialSeams: args.specialSeams ?? [],
-    mirrored: false,
-    notes: args.notes ?? [],
-    dimensions: pieceDimensions(cut),
-  }
-}
-
 /**
  * Build the flat, sewable pieces for the current project. Dimensions are in
  * millimetres and every fabric piece carries the global seam allowance.
@@ -278,7 +174,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
   const {
     polygon,
     features,
-    calibration,
+    referenceLine,
     thicknessMm,
     velcroWidthMm,
     mirrorSplitsToFarSide,
@@ -288,7 +184,9 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
   const len = (mm: number) => formatLength(mm, units)
 
   if (polygon.length < 3) return fail('Draw the bag outline before generating pieces.')
-  if (!calibration) return fail('Calibrate one measured edge before generating pieces.')
+  if (!referenceLineComplete(referenceLine)) {
+    return fail('Draw and measure the reference line before generating pieces.')
+  }
   if (!(thicknessMm > 0)) return fail('Set a bag thickness greater than 0 first.')
 
   const hasZipper = features.some((feature) => feature.kind === 'zipper')
@@ -305,9 +203,11 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
   }
 
   try {
-    const layout = buildBagLayout(polygon, features, calibration)
+    const layout = buildBagLayout(polygon, features, referenceLine)
     const mmPerPx = layout.mmPerPx
-    if (!mmPerPx) return fail('Calibrate one measured edge before generating pieces.')
+    if (!mmPerPx) {
+      return fail('Draw and measure the reference line before generating pieces.')
+    }
     if (!layout.zipper) {
       return fail(
         'The zipper could not be placed on this outline. Move the zipper or adjust the bag shape and try again.',
@@ -1291,6 +1191,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
     const construction = assembly.map((step) => step.summary)
 
     const document: PatternDocument = {
+      bagType: 'frame',
       pieces,
       bom,
       construction,

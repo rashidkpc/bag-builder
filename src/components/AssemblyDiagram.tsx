@@ -555,10 +555,12 @@ function StripBar({
   piece,
   isNew = false,
   showPieceMeta = false,
+  label = 'Perimeter Strips',
 }: {
   piece?: PatternPiece
   isNew?: boolean
   showPieceMeta?: boolean
+  label?: string
 }) {
   const units = useUnits()
   const width = Math.max(piece?.dimensions.cutWidthMm ?? 2020, 1)
@@ -594,7 +596,7 @@ function StripBar({
     <div
       className="assembly-strip-bar"
       role="img"
-      aria-label={`Perimeter strips, approximately ${formatLength(width, units)} long, shown with a break`}
+      aria-label={`${label}, approximately ${formatLength(width, units)} long, shown with a break`}
     >
       <svg
         viewBox={`${-pad} ${-pad} ${width + 2 * pad} ${height + 2 * pad}`}
@@ -723,11 +725,11 @@ function StripBar({
         <span className="assembly-piece-thumb-label">
           {showPieceMeta && piece ? (
             <>
-              <strong>{piece.id}</strong> Perimeter Strips
+              <strong>{piece.id}</strong> {label}
               {piece.quantity > 1 ? ` ×${piece.quantity}` : ''}
             </>
           ) : (
-            'Perimeter Strips'
+            label
           )}
         </span>
         <span className="assembly-strip-dimension">
@@ -1008,8 +1010,10 @@ export function AssemblyDiagram({
   }
 
   if (step.diagram === 'cut') {
-    const cutPieces = selected.filter((piece) => piece.group !== 'strip')
-    const stripPieces = selected.filter((piece) => piece.group === 'strip')
+    const isStripGroup = (group: PatternPiece['group']) =>
+      group === 'strip' || group === 'zip-strip'
+    const cutPieces = selected.filter((piece) => !isStripGroup(piece.group))
+    const stripPieces = selected.filter((piece) => isStripGroup(piece.group))
     return (
       <div className="assembly-diagram">
         <PieceGrid
@@ -1019,11 +1023,15 @@ export function AssemblyDiagram({
         />
         {stripPieces.length > 0 && (
           <div className="assembly-strip-piece-row">
-            <StripBar
-              piece={stripPieces[0]}
-              isNew={isNewPiece(stripPieces[0])}
-              showPieceMeta
-            />
+            {stripPieces.map((piece) => (
+              <StripBar
+                key={piece.id}
+                piece={piece}
+                isNew={isNewPiece(piece)}
+                showPieceMeta
+                label={piece.name}
+              />
+            ))}
           </div>
         )}
       </div>
@@ -1128,6 +1136,22 @@ export function AssemblyDiagram({
     )
   }
 
+  if (step.diagram === 'garage-flap') {
+    const garage = selected.find((piece) => piece.group === 'garage')
+    const strip = pieces.find((piece) => piece.group === 'zip-strip')
+    return (
+      <div className="assembly-diagram">
+        <div className="assembly-join-row">
+          {strip && <StripBar piece={strip} label={strip.name} />}
+          <ArrowLabel label="over the zipper end" />
+          {garage && (
+            <PieceThumbnail piece={garage} isNew={isNewPiece(garage)} />
+          )}
+        </div>
+      </div>
+    )
+  }
+
   if (step.diagram === 'garage') {
     const panels = step.panels ?? []
     if (panels.length > 0) {
@@ -1163,7 +1187,9 @@ export function AssemblyDiagram({
 
   if (step.diagram === 'mark') {
     const panels = step.panels ?? []
-    const strip = pieces.find((piece) => piece.group === 'strip')
+    const strips = pieces.filter(
+      (piece) => piece.group === 'strip' || piece.group === 'zip-strip',
+    )
     if (panels.length > 0) {
       return (
         <div className="assembly-diagram">
@@ -1176,7 +1202,14 @@ export function AssemblyDiagram({
               />
             ))}
           </div>
-          <StripBar piece={strip} isNew={strip ? isNewPiece(strip) : false} />
+          {strips.map((strip) => (
+            <StripBar
+              key={strip.id}
+              piece={strip}
+              isNew={isNewPiece(strip)}
+              label={strip.name}
+            />
+          ))}
         </div>
       )
     }
@@ -1208,7 +1241,14 @@ export function AssemblyDiagram({
             </div>
           )}
         </div>
-        <StripBar piece={strip} isNew={strip ? isNewPiece(strip) : false} />
+        {strips.map((strip) => (
+          <StripBar
+            key={strip.id}
+            piece={strip}
+            isNew={isNewPiece(strip)}
+            label={strip.name}
+          />
+        ))}
       </div>
     )
   }
@@ -1256,6 +1296,42 @@ export function AssemblyDiagram({
             </div>
           )}
         </div>
+      </div>
+    )
+  }
+
+  if (step.diagram === 'gusset') {
+    const zipPieces = selected.filter((piece) => piece.group === 'zip-strip')
+    const bottom = selected.find((piece) => piece.group === 'strip')
+    return (
+      <div className="assembly-diagram">
+        <div className="assembly-strip-piece-row">
+          {zipPieces[0] && (
+            <StripBar
+              piece={zipPieces[0]}
+              isNew={isNewPiece(zipPieces[0])}
+              label={zipPieces[0].name}
+            />
+          )}
+          <span className="assembly-zipper-bar">ZIPPER</span>
+          {zipPieces[1] && (
+            <StripBar
+              piece={zipPieces[1]}
+              isNew={isNewPiece(zipPieces[1])}
+              label={zipPieces[1].name}
+            />
+          )}
+        </div>
+        <div className="assembly-strip-piece-row">
+          {bottom && (
+            <StripBar
+              piece={bottom}
+              isNew={isNewPiece(bottom)}
+              label={bottom.name}
+            />
+          )}
+        </div>
+        <ArrowLabel label="join both ends to form the gusset loop" />
       </div>
     )
   }

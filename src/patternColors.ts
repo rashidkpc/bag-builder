@@ -10,14 +10,17 @@ export const DEFAULT_COLORS: Record<string, string> = {
   [PANEL_KEY]: '#2f6fed',
   [UPPER_KEY]: '#d97706',
   [ZIPPER_KEY]: '#111827',
+  'perimeter-zipper': '#111827',
+  'perimeter-zipper-garage': '#0d9488',
+  'perimeter-zipper-pull': '#b45309',
   'zipper-garage': '#0d9488',
   'split-piece': '#16a34a',
   'velcro-strap': '#7c3aed',
   'lace-on': '#ea580c',
 }
 
-/** Hydration ports are markers, not colourable pieces; use a fixed neutral tone. */
-export const HYDRATION_PORT_COLOR = '#6b7280'
+/** Hydration ports are markers, not colourable pieces; use a fixed high-contrast tone. */
+export const HYDRATION_PORT_COLOR = '#0284c7'
 
 export function defaultColorForKind(kind: FeatureKind): string {
   return DEFAULT_COLORS[kind] ?? '#6b7280'

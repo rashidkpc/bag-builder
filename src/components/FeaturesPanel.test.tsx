@@ -17,7 +17,8 @@ describe('FeaturesPanel body editor', () => {
       useProjectStore.getState().addVertex({ x: 100, y: 0 })
       useProjectStore.getState().addVertex({ x: 100, y: 100 })
       useProjectStore.getState().addVertex({ x: 0, y: 100 })
-      useProjectStore.getState().setCalibration({ edge: 0, lengthMm: 500 })
+      useProjectStore.getState().setReferenceLine({ a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 })
+      useProjectStore.getState().continueToBody()
     })
   })
 
@@ -28,13 +29,12 @@ describe('FeaturesPanel body editor', () => {
     expect(screen.getByText('Absolute')).toBeTruthy()
     expect(screen.getByText('Relative')).toBeTruthy()
     expect(screen.getByText('Dimensions', { selector: 'p.subsection-heading' })).toBeTruthy()
-    expect(screen.getByLabelText('Measured length (mm)')).toBeTruthy()
     expect(screen.getByLabelText('Thickness (mm)')).toBeTruthy()
     // At three points the trace guidance is gone and dimensions lead the editor.
     expect(screen.queryByText('Trace the bag outline')).toBeNull()
     expect(screen.queryByText('Confirm the measurements')).toBeNull()
     // 500 mm across 100 px => 5 mm/px, so each 100 px edge is 500 mm.
-    expect(screen.getAllByText('500 mm')).toHaveLength(4)
+    expect(screen.getAllByText('500 mm').length).toBeGreaterThanOrEqual(4)
   })
 
   it('shows Done only after measurements are confirmed and collapses them', () => {
@@ -42,12 +42,12 @@ describe('FeaturesPanel body editor', () => {
 
     const done = screen.getByRole('button', { name: 'Done' }) as HTMLButtonElement
     expect(done.disabled).toBe(true)
-    expect(screen.getByLabelText('Measured length (mm)')).toBeTruthy()
+    expect(screen.getByLabelText('Thickness (mm)')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: /Confirm measurements/i }))
 
-    expect(screen.queryByLabelText('Measured length (mm)')).toBeNull()
-    expect(screen.getByText(/Edge 1 · 500 mm · 50 mm deep/)).toBeTruthy()
+    expect(screen.queryByLabelText('Thickness (mm)')).toBeNull()
+    expect(screen.getByText(/Reference line 500 mm · 50 mm deep/)).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Done' }) as HTMLButtonElement).disabled).toBe(
       false,
     )
@@ -56,11 +56,25 @@ describe('FeaturesPanel body editor', () => {
     act(() => {
       useProjectStore.getState().addVertex({ x: 200, y: 100 })
     })
-    expect(screen.queryByLabelText('Measured length (mm)')).toBeNull()
-    expect(screen.getByText(/Edge 1 · 500 mm · 50 mm deep/)).toBeTruthy()
+    expect(screen.queryByLabelText('Thickness (mm)')).toBeNull()
+    expect(screen.getByText(/Reference line 500 mm · 50 mm deep/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(useProjectStore.getState().editingTarget).toBeNull()
+  })
+
+  it('lists the reference line as a permanent editable item', () => {
+    act(() => {
+      useProjectStore.getState().stopEdit()
+    })
+
+    render(<FeaturesPanel />)
+
+    expect(screen.getByText('Reference line')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Edit reference line' })).toBeTruthy()
+    expect(
+      screen.queryByRole('button', { name: /Remove Reference line/i }),
+    ).toBeNull()
   })
 
   it('shows the bag volume in the bag body editor', () => {
@@ -73,7 +87,7 @@ describe('FeaturesPanel body editor', () => {
 
   it('offers a hydration port once the measurements are confirmed', () => {
     useProjectStore.setState({
-      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 50 },
+      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 50 },
       editingTarget: null,
     })
 
@@ -86,7 +100,7 @@ describe('FeaturesPanel body editor', () => {
 
   it('hides the zipper garage action once one exists', () => {
     useProjectStore.setState({
-      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 50 },
+      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 50 },
       editingTarget: null,
       features: [
         {
@@ -181,7 +195,7 @@ describe('FeaturesPanel body editor', () => {
 
   it('shows only the zipper distance from the edge in the feature list', () => {
     useProjectStore.setState({
-      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 50 },
+      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 50 },
       editingTarget: null,
       features: [
         {
@@ -370,8 +384,8 @@ describe('FeaturesPanel body editor', () => {
 
     expect(screen.queryByRole('heading', { name: 'Hardware' })).toBeNull()
     expect(screen.queryByText('Dimensions')).toBeNull()
-    expect(screen.queryByLabelText('Measured length (mm)')).toBeNull()
-    expect(screen.getByText(/Confirm the reference edge/i)).toBeTruthy()
+    expect(screen.queryByLabelText('Thickness (mm)')).toBeNull()
+    expect(screen.getByText(/Confirm the bag thickness/i)).toBeTruthy()
     // The add-hardware controls stay hidden until the body is ready.
     expect(screen.queryByRole('button', { name: /\+ Zipper/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /\+ Velcro strap/i })).toBeNull()
@@ -381,6 +395,158 @@ describe('FeaturesPanel body editor', () => {
     expect(screen.queryByText(/pts/)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit bag body' }))
-    expect(screen.getByLabelText('Measured length (mm)')).toBeTruthy()
+    expect(screen.getByLabelText('Thickness (mm)')).toBeTruthy()
+  })
+})
+
+describe('FeaturesPanel top tube feature set', () => {
+  afterEach(() => cleanup())
+
+  beforeEach(() => {
+    FEATURE_FLAGS.splits = false
+    useProjectStore.getState().reset()
+    act(() => {
+      useProjectStore.getState().chooseBagType('top-tube')
+      useProjectStore.getState().setImage({ src: 'photo.png', width: 100, height: 100 })
+      useProjectStore.getState().addVertex({ x: 0, y: 0 })
+      useProjectStore.getState().addVertex({ x: 100, y: 0 })
+      useProjectStore.getState().addVertex({ x: 100, y: 100 })
+      useProjectStore.getState().addVertex({ x: 0, y: 100 })
+      useProjectStore.getState().setReferenceLine({ a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 })
+      useProjectStore.getState().confirmMeasurements()
+      useProjectStore.getState().stopEdit()
+    })
+  })
+
+  it('offers only the zipper and velcro features', () => {
+    render(<FeaturesPanel />)
+
+    expect(screen.getByRole('button', { name: '+ Zipper' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '+ Velcro strap' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '+ Zipper garage' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '+ Hydration port' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '+ Lace-on tabs' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '+ Split piece' })).toBeNull()
+  })
+
+  it('creates a perimeter zipper and edits its tape width', () => {
+    render(<FeaturesPanel />)
+    fireEvent.click(screen.getByRole('button', { name: '+ Zipper' }))
+
+    const zipper = useProjectStore
+      .getState()
+      .features.find((feature) => feature.kind === 'perimeter-zipper')!
+    expect(zipper.points).toHaveLength(2)
+
+    expect(screen.getByLabelText('Zipper tape width (mm)')).toBeTruthy()
+    expect(screen.queryByLabelText(/Inset from top edge/)).toBeNull()
+    expect(screen.getByText(/over 1 continuous side/)).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Zipper tape width (mm)'), {
+      target: { value: '40' },
+    })
+    expect(
+      useProjectStore.getState().features[0].widthMm,
+    ).toBe(40)
+  })
+})
+
+describe('FeaturesPanel top tube zipper garage', () => {
+  afterEach(() => cleanup())
+
+  beforeEach(() => {
+    FEATURE_FLAGS.splits = false
+    useProjectStore.getState().reset()
+    act(() => {
+      useProjectStore.getState().chooseBagType('top-tube')
+      useProjectStore.getState().setImage({ src: 'photo.png', width: 100, height: 100 })
+      useProjectStore.getState().addVertex({ x: 0, y: 0 })
+      useProjectStore.getState().addVertex({ x: 100, y: 0 })
+      useProjectStore.getState().addVertex({ x: 100, y: 100 })
+      useProjectStore.getState().addVertex({ x: 0, y: 100 })
+      useProjectStore.getState().setReferenceLine({ a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 })
+      useProjectStore.getState().confirmMeasurements()
+      useProjectStore.getState().stopEdit()
+    })
+  })
+
+  it('adds a 40 mm garage and lets the length and end change', () => {
+    render(<FeaturesPanel />)
+    fireEvent.click(screen.getByRole('button', { name: '+ Zipper' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+
+    const zipper = useProjectStore
+      .getState()
+      .features.find((feature) => feature.kind === 'perimeter-zipper')!
+    fireEvent.click(screen.getByRole('button', { name: '+ Zipper garage' }))
+    act(() => {
+      useProjectStore
+        .getState()
+        .addFeaturePoint(zipper.points[1], { garageEnd: 'end' })
+    })
+
+    const lengthInput = screen.getByLabelText(
+      'Garage length (mm)',
+    ) as HTMLInputElement
+    expect(lengthInput.value).toBe('40')
+    fireEvent.change(lengthInput, { target: { value: '55' } })
+
+    const endSelect = screen.getByLabelText('Garage end') as HTMLSelectElement
+    expect(endSelect.value).toBe('end')
+    fireEvent.change(endSelect, { target: { value: 'start' } })
+
+    const garage = useProjectStore
+      .getState()
+      .features.find((feature) => feature.kind === 'perimeter-zipper-garage')!
+    expect(garage.garageLengthMm).toBe(55)
+    expect(garage.garageEnd).toBe('start')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.getByText(/55 mm at start/)).toBeTruthy()
+  })
+})
+
+describe('FeaturesPanel top tube pull tab', () => {
+  afterEach(() => cleanup())
+
+  beforeEach(() => {
+    FEATURE_FLAGS.splits = false
+    useProjectStore.getState().reset()
+    act(() => {
+      useProjectStore.getState().chooseBagType('top-tube')
+      useProjectStore.getState().setImage({ src: 'photo.png', width: 100, height: 100 })
+      useProjectStore.getState().addVertex({ x: 0, y: 0 })
+      useProjectStore.getState().addVertex({ x: 100, y: 0 })
+      useProjectStore.getState().addVertex({ x: 100, y: 100 })
+      useProjectStore.getState().addVertex({ x: 0, y: 100 })
+      useProjectStore.getState().setReferenceLine({ a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 })
+      useProjectStore.getState().confirmMeasurements()
+      useProjectStore.getState().stopEdit()
+    })
+  })
+
+  it('adds a 20 mm pull tab and edits its width', () => {
+    render(<FeaturesPanel />)
+    fireEvent.click(screen.getByRole('button', { name: '+ Zipper' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Pull tab' }))
+
+    const widthInput = screen.getByLabelText(
+      'Webbing width (mm)',
+    ) as HTMLInputElement
+    expect(widthInput.value).toBe('20')
+    expect(screen.getByText(/folded in half to a/)).toBeTruthy()
+    expect(
+      (screen.getByLabelText('Pull tab end') as HTMLSelectElement).value,
+    ).toBe('start')
+
+    fireEvent.change(widthInput, { target: { value: '25' } })
+    expect(
+      useProjectStore
+        .getState()
+        .features.find((feature) => feature.kind === 'perimeter-zipper-pull')
+        ?.widthMm,
+    ).toBe(25)
   })
 })

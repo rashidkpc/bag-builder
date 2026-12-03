@@ -2,11 +2,13 @@ import { useMemo } from 'react'
 import { useProjectStore } from '../store/project'
 import { useUnits } from '../store/units'
 import { buildPatternDocument } from './buildPattern'
+import { buildTopTubePatternDocument } from './buildTopTubePattern'
 
 /** Build the current pattern document from the persisted project state. */
 export function usePatternDocument() {
+  const bagType = useProjectStore((s) => s.bagType)
   const polygon = useProjectStore((s) => s.polygon)
-  const calibration = useProjectStore((s) => s.calibration)
+  const referenceLine = useProjectStore((s) => s.referenceLine)
   const thicknessMm = useProjectStore((s) => s.thicknessMm)
   const features = useProjectStore((s) => s.features)
   const velcroWidthMm = useProjectStore((s) => s.velcroWidthMm)
@@ -14,27 +16,37 @@ export function usePatternDocument() {
   const patternColors = useProjectStore((s) => s.patternColors)
   const units = useUnits()
 
-  return useMemo(
-    () =>
-      buildPatternDocument({
+  return useMemo(() => {
+    if (bagType === 'top-tube') {
+      return buildTopTubePatternDocument({
         polygon,
         features,
-        calibration,
+        referenceLine,
         thicknessMm,
         velcroWidthMm,
-        mirrorSplitsToFarSide,
         patternColors,
         units,
-      }),
-    [
+      })
+    }
+    return buildPatternDocument({
       polygon,
       features,
-      calibration,
+      referenceLine,
       thicknessMm,
       velcroWidthMm,
       mirrorSplitsToFarSide,
       patternColors,
       units,
-    ],
-  )
+    })
+  }, [
+    bagType,
+    polygon,
+    features,
+    referenceLine,
+    thicknessMm,
+    velcroWidthMm,
+    mirrorSplitsToFarSide,
+    patternColors,
+    units,
+  ])
 }

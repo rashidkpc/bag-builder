@@ -12,7 +12,7 @@ const square: Pt[] = [
   { x: 0, y: 100 },
 ]
 
-const calibration = { edge: 0, lengthMm: 500 }
+const referenceLine = { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 }
 
 const requiredZipper: BagFeature = {
   id: 'required-zipper',
@@ -40,7 +40,7 @@ function build(features: BagFeature[] = [], mirror = false) {
       ...(hasHydrationPort ? [] : [requiredHydrationPort]),
       ...features,
     ],
-    calibration,
+    referenceLine,
     thicknessMm: 30,
     velcroWidthMm: 50.8,
     mirrorSplitsToFarSide: mirror,
@@ -670,7 +670,7 @@ describe('buildPatternDocument', () => {
     const result = buildPatternDocument({
       polygon: square,
       features: [requiredZipper, requiredHydrationPort],
-      calibration,
+      referenceLine,
       thicknessMm: 30,
       velcroWidthMm: 50.8,
       mirrorSplitsToFarSide: false,
@@ -702,7 +702,7 @@ describe('buildPatternDocument', () => {
     const result = buildPatternDocument({
       polygon: square,
       features: [requiredZipper, requiredHydrationPort],
-      calibration,
+      referenceLine,
       thicknessMm: 30,
       velcroWidthMm: 50.8,
       mirrorSplitsToFarSide: false,
@@ -728,7 +728,7 @@ describe('buildPatternDocument', () => {
     const result = buildPatternDocument({
       polygon: square,
       features: [],
-      calibration,
+      referenceLine,
       thicknessMm: 30,
       velcroWidthMm: 50.8,
       mirrorSplitsToFarSide: false,
@@ -739,16 +739,16 @@ describe('buildPatternDocument', () => {
     }
   })
 
-  it('returns a useful error before calibration', () => {
+  it('returns a useful error before the reference line is measured', () => {
     const result = buildPatternDocument({
       polygon: square,
       features: [],
-      calibration: null,
+      referenceLine: null,
       thicknessMm: 30,
       velcroWidthMm: 50.8,
       mirrorSplitsToFarSide: false,
     })
     expect(result.ok).toBe(false)
-    if (!result.ok) expect(result.error).toMatch(/calibrate/i)
+    if (!result.ok) expect(result.error).toMatch(/reference line/i)
   })
 })

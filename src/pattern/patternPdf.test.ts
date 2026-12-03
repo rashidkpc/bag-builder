@@ -39,6 +39,7 @@ const piece: PatternPiece = {
 }
 
 const document: PatternDocument = {
+  bagType: 'frame',
   pieces: [piece],
   bom: [],
   construction: [],

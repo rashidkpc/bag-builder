@@ -1,4 +1,5 @@
 import type { StoredProject } from './model'
+import { referenceLinePx } from './model'
 import type { Pt } from './geometry/types'
 
 /**
@@ -25,6 +26,27 @@ export function scaleExampleProject(
   return {
     ...project,
     polygon: project.polygon.map(scalePoint),
+    referenceLine: project.referenceLine
+      ? {
+          ...project.referenceLine,
+          a: scalePoint(project.referenceLine.a),
+          b: scalePoint(project.referenceLine.b),
+        }
+      : project.referenceLine,
+    confirmedMeasurements: project.confirmedMeasurements
+      ? {
+          ...project.confirmedMeasurements,
+          referenceLengthPx: referenceLinePx(
+            project.referenceLine
+              ? {
+                  ...project.referenceLine,
+                  a: scalePoint(project.referenceLine.a),
+                  b: scalePoint(project.referenceLine.b),
+                }
+              : null,
+          ),
+        }
+      : project.confirmedMeasurements,
     features: project.features.map((feature) => ({
       ...feature,
       points: feature.points.map(scalePoint),
@@ -43,7 +65,11 @@ export const EXAMPLE_PROJECT: StoredProject = {
     { x: 1252.5808189655172, y: 632.6993534482758 },
     { x: 786.6756465517242, y: 632.8933189655172 },
   ],
-  calibration: { edge: 0, lengthMm: 575 },
+  referenceLine: {
+    a: { x: 729.6659482758621, y: 452.39224137931035 },
+    b: { x: 1564.3561422413793, y: 378.03879310344826 },
+    lengthMm: 575,
+  },
   thicknessMm: 40,
   features: [
     {
@@ -95,5 +121,9 @@ export const EXAMPLE_PROJECT: StoredProject = {
     'feature-mx3i02qj-uh1tfy6z': '#000000',
     'feature-mx3hzw05-yd4z17oe': '#000000',
   },
-  confirmedMeasurements: { edge: 0, lengthMm: 575, thicknessMm: 40 },
+  confirmedMeasurements: {
+    referenceLengthMm: 575,
+    referenceLengthPx: 837.9953193023837,
+    thicknessMm: 40,
+  },
 }

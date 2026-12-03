@@ -31,15 +31,44 @@ describe('App', () => {
     } as unknown as typeof ResizeObserver
   })
 
-  it('renders the upload empty state without sidebar panels', async () => {
+  it('starts on the bag type intro without a project', async () => {
     render(<App />)
+    expect(
+      await screen.findByRole('heading', { name: 'What are you making?' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Frame bag/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Top tube bag/ })).toBeTruthy()
+  })
+
+  it('renders the frame upload empty state after choosing a frame bag', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /Frame bag/ }))
     expect(await screen.findByText(/upload a side-on photo/i)).toBeTruthy()
+    expect(useProjectStore.getState().bagType).toBe('frame')
+    expect(useProjectStore.getState().velcroWidthMm).toBe(50.8)
     expect(screen.queryByRole('heading', { name: 'Bag body' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Hardware' })).toBeNull()
     expect(screen.queryByText('Dimensions')).toBeNull()
   })
 
-  it('loads the example bag from the fresh state', async () => {
+  it('chooses a top tube bag and shows its empty state', async () => {
+    render(<App />)
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Top tube bag/ }),
+    )
+
+    expect(await screen.findByText(/top tube square-on/i)).toBeTruthy()
+    expect(useProjectStore.getState().bagType).toBe('top-tube')
+    expect(useProjectStore.getState().velcroWidthMm).toBe(38)
+    expect(screen.queryByRole('button', { name: 'See an example' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change bag type' }))
+    expect(
+      await screen.findByRole('heading', { name: 'What are you making?' }),
+    ).toBeTruthy()
+  })
+
+  it('loads the example bag from the frame empty state', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -49,6 +78,7 @@ describe('App', () => {
     )
 
     render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /Frame bag/ }))
     fireEvent.click(
       await screen.findByRole('button', { name: 'See an example' }),
     )
@@ -63,7 +93,7 @@ describe('App', () => {
     expect(state.polygon).toHaveLength(6)
     expect(state.polygon[0].x).toBeCloseTo(622.65, 1)
     expect(state.polygon[0].y).toBeCloseTo(386.0, 1)
-    expect(state.calibration).toEqual({ edge: 0, lengthMm: 575 })
+    expect(state.referenceLine?.lengthMm).toBe(575)
     expect(state.thicknessMm).toBe(40)
     expect(state.features.some((feature) => feature.kind === 'zipper')).toBe(
       true,
@@ -84,7 +114,7 @@ describe('App', () => {
         { x: 100, y: 100 },
         { x: 0, y: 100 },
       ],
-      calibration: null,
+      referenceLine: null,
       thicknessMm: 30,
       features: [
         {
@@ -105,7 +135,7 @@ describe('App', () => {
     render(<App />)
 
     expect(
-      await screen.findByText(/Confirm the reference edge, length and bag thickness/i),
+      await screen.findByText(/Draw and measure the reference line before outlining the bag body/i),
     ).toBeTruthy()
     expect(screen.queryByText('Dimensions')).toBeNull()
 
@@ -114,7 +144,7 @@ describe('App', () => {
     expect(patternButton().disabled).toBe(true)
 
     act(() => {
-      useProjectStore.getState().setCalibration({ edge: 0, lengthMm: 500 })
+      useProjectStore.getState().setReferenceLine({ a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 })
     })
     expect(patternButton().disabled).toBe(true)
 
@@ -134,9 +164,9 @@ describe('App', () => {
         { x: 100, y: 100 },
         { x: 0, y: 100 },
       ],
-      calibration: { edge: 0, lengthMm: 500 },
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 30,
-      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
+      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 30 },
       features: [],
     })
 
@@ -162,7 +192,7 @@ describe('App', () => {
         { x: 100, y: 100 },
         { x: 0, y: 100 },
       ],
-      calibration: null,
+      referenceLine: null,
       thicknessMm: 30,
     })
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
@@ -174,7 +204,7 @@ describe('App', () => {
 
     fireEvent.click(startOver)
     expect(confirm).toHaveBeenCalledWith(
-      'Start over? This clears the photo and the outlined bag.',
+      'Start over? This clears the photo and the outlined bag and returns to the bag type chooser.',
     )
     expect(useProjectStore.getState().polygon).toHaveLength(4)
 
@@ -193,9 +223,9 @@ describe('App', () => {
         { x: 100, y: 100 },
         { x: 0, y: 100 },
       ],
-      calibration: { edge: 0, lengthMm: 500 },
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 30,
-      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
+      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 30 },
       editingTarget: { kind: 'body' },
     })
 
@@ -210,6 +240,53 @@ describe('App', () => {
     expect(screen.queryByRole('img', { name: /side panel/i })).toBeNull()
   })
 
+  it('generates a top tube pattern and opens its assembly guide', async () => {
+    useProjectStore.getState().chooseBagType('top-tube')
+    useProjectStore.setState({
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
+      thicknessMm: 50,
+      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 50 },
+      features: [
+        {
+          id: 'zip',
+          kind: 'perimeter-zipper',
+          points: [
+            { x: 0, y: 0 },
+            { x: 100, y: 0 },
+          ],
+          widthMm: 33.3,
+        },
+      ],
+    })
+
+    render(<App />)
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Get the Pattern/ }),
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'Pattern pieces' }),
+    ).toBeTruthy()
+    expect(screen.getByText('Camera-side panel')).toBeTruthy()
+    expect(screen.getByText('Bottom panel strip')).toBeTruthy()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Assembly tutorial/ }),
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'Assembly tutorial' }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('heading', { name: 'Assemble the zipper panel' }),
+    ).toBeTruthy()
+  })
+
   it('opens the separate pattern-pieces page from the header', async () => {
     useProjectStore.setState({
       image: null,
@@ -219,9 +296,9 @@ describe('App', () => {
         { x: 100, y: 100 },
         { x: 0, y: 100 },
       ],
-      calibration: { edge: 0, lengthMm: 500 },
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 30,
-      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
+      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 30 },
       features: [
         {
           id: 'zip',
@@ -271,9 +348,9 @@ describe('App', () => {
         { x: 100, y: 100 },
         { x: 0, y: 100 },
       ],
-      calibration: { edge: 0, lengthMm: 500 },
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 30,
-      confirmedMeasurements: { edge: 0, lengthMm: 500, thicknessMm: 30 },
+      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 30 },
       features: [
         {
           id: 'zip',
@@ -319,10 +396,10 @@ describe('App', () => {
         { x: 100, y: 100 },
         { x: 0, y: 100 },
       ],
-      calibration: { edge: 0, lengthMm: 500 },
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 50,
       confirmedMeasurements: null,
-      editingTarget: { kind: 'body' },
+      editingTarget: { kind: 'reference' },
       features: [
         {
           id: 'zip',
@@ -347,12 +424,14 @@ describe('App', () => {
     expect(
       (screen.getByLabelText('Measured length (in)') as HTMLInputElement).value,
     ).toBe('19.6875')
+    act(() => {
+      useProjectStore.getState().continueToBody()
+    })
     expect(
       (screen.getByLabelText('Thickness (in)') as HTMLInputElement).value,
     ).toBe('1.9375')
-    expect(screen.getAllByText('19 11/16 in').length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: 'mm' }))
-    expect(screen.getByLabelText('Measured length (mm)')).toBeTruthy()
+    expect(screen.getByLabelText('Thickness (mm)')).toBeTruthy()
   })
 })

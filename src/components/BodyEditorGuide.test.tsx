@@ -12,7 +12,7 @@ describe('BodyEditorGuide', () => {
     useProjectStore.setState({
       image: { src: 'photo.png', width: 100, height: 100 },
       polygon: [],
-      calibration: null,
+      referenceLine: null,
       editingTarget: { kind: 'body' },
     })
   })

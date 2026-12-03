@@ -52,6 +52,7 @@ function pieceOfSize(id: string, width: number, height: number): PatternPiece {
 }
 
 const document: PatternDocument = {
+  bagType: 'frame',
   pieces: [
     pieceOfSize('A1', 400, 260),
     pieceOfSize('A2', 300, 200),
@@ -124,5 +125,17 @@ describe('buildPatternSvg', () => {
       expect(x).toBeLessThanOrEqual(canvas.width + 1)
       expect(y).toBeLessThanOrEqual(canvas.height + 1)
     }
+  })
+
+  it('scales cut strokes to the projected canvas width', () => {
+    const svg = buildPatternSvg(document, {
+      annotate: false,
+      allowRotation: true,
+    })
+    const canvas = canvasOf(svg)
+    const stroke = svg.match(/stroke-width="([0-9.]+)"/)
+    expect(stroke).not.toBeNull()
+    // One projector pixel across a 1920 px frame.
+    expect(Number(stroke![1])).toBeCloseTo(canvas.width / 1920, 2)
   })
 })

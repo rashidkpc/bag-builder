@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { useProjectStore } from '../store/project'
-import { centroid, edgeLengths, mmPerPxFromEdge } from '../geometry/polygon'
+import { centroid, edgeLengths } from '../geometry/polygon'
 import { findEdgeHit, nearestOnBoundary } from '../geometry/hit'
 import {
   ZIPPER_END_FABRIC_MM,
@@ -19,6 +19,14 @@ import {
   nearestOnPieceBoundaries,
 } from '../geometry/pieces'
 import { SPLIT_TOLERANCE_PX, buildBagLayout } from '../geometry/bag'
+import { bagTypeDefinition } from '../bagTypes'
+import {
+  buildTopTubeLayout,
+  topTubeArcMidpoint,
+  topTubeArcPoints,
+  topTubePullEnd,
+  topTubeSpanPortion,
+} from '../geometry/topTube'
 import {
   LACE_MARGIN_MM,
   LACE_TAB_WIDTH_MM,
@@ -41,7 +49,14 @@ import {
   patternColorFor,
   patternColorLabel,
 } from '../patternColors'
-import { SEAM_ALLOWANCE_MM, VELCRO_PREVIEW_DEPTH_MM } from '../model'
+import {
+  PULL_TAB_FINISHED_MM,
+  PULL_TAB_WIDTH_MM,
+  SEAM_ALLOWANCE_MM,
+  TOP_TUBE_ZIPPER_GARAGE_MM,
+  VELCRO_PREVIEW_DEPTH_MM,
+  mmPerPxFromReferenceLine,
+} from '../model'
 import type { BagFeature } from '../model'
 import type { Pt } from '../geometry/types'
 
@@ -94,6 +109,46 @@ function exactVertexIndices(poly: Pt[], targets: Pt[]): number[] {
   return out
 }
 
+/**
+ * A subtle zigzag path traced along a polyline. Used in simulate mode so the
+ * edge-on top-tube zipper reads as a zipper rather than another bag border.
+ */
+function zigzagPolyline(
+  points: Pt[],
+  amplitude: number,
+  wavelength: number,
+): Pt[] {
+  if (points.length < 2 || !(wavelength > 0)) return points
+  const out: Pt[] = [{ ...points[0] }]
+  const step = wavelength / 2
+  let side = 1
+  let untilNext = step
+
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]
+    const b = points[i]
+    const length = Math.hypot(b.x - a.x, b.y - a.y)
+    if (!(length > 0)) continue
+    const dx = (b.x - a.x) / length
+    const dy = (b.y - a.y) / length
+    let travelled = 0
+    while (travelled + untilNext <= length) {
+      travelled += untilNext
+      const base = { x: a.x + dx * travelled, y: a.y + dy * travelled }
+      out.push({
+        x: base.x - dy * amplitude * side,
+        y: base.y + dx * amplitude * side,
+      })
+      side *= -1
+      untilNext = step
+    }
+    untilNext -= length - travelled
+  }
+
+  out.push({ ...points[points.length - 1] })
+  return out
+}
+
 /** A closed path with rounded corners; `sharpIndices` keeps those vertices sharp. */
 function roundedPath(points: Pt[], radius: number, sharpIndices: number[] = []): string {
   const n = points.length
@@ -128,9 +183,17 @@ export function TraceStage({
   onReplacePhoto?: () => void
   initialMode?: 'design' | 'simulate'
 }) {
+  const bagType = useProjectStore((s) => s.bagType)
+  const typeDef = bagTypeDefinition(bagType)
+  const isTopTube = typeDef.id === 'top-tube'
   const image = useProjectStore((s) => s.image)
   const polygon = useProjectStore((s) => s.polygon)
-  const calibration = useProjectStore((s) => s.calibration)
+  const referenceLine = useProjectStore((s) => s.referenceLine)
+  const pendingReferencePoint = useProjectStore((s) => s.pendingReferencePoint)
+  const setReferenceLine = useProjectStore((s) => s.setReferenceLine)
+  const setPendingReferencePoint = useProjectStore(
+    (s) => s.setPendingReferencePoint,
+  )
   const addVertex = useProjectStore((s) => s.addVertex)
   const insertVertex = useProjectStore((s) => s.insertVertex)
   const moveVertex = useProjectStore((s) => s.moveVertex)
@@ -149,6 +212,7 @@ export function TraceStage({
   const setPendingPreviewPoint = useProjectStore((s) => s.setPendingPreviewPoint)
   const cancelFeature = useProjectStore((s) => s.cancelFeature)
   const setZipperInset = useProjectStore((s) => s.setZipperInset)
+  const setZipperSpan = useProjectStore((s) => s.setZipperSpan)
   const velcroWidthMm = useProjectStore((s) => s.velcroWidthMm)
   const patternColors = useProjectStore((s) => s.patternColors)
   const setPatternColor = useProjectStore((s) => s.setPatternColor)
@@ -178,16 +242,21 @@ export function TraceStage({
   const [mode, setMode] = useState<'design' | 'simulate'>(initialMode)
   const restoreSimulateRef = useRef(false)
   const simulate = mode === 'simulate'
+  const editingReference = editingTarget?.kind === 'reference'
   const editingBody = editingTarget?.kind === 'body'
   const editingFeature =
     editingTarget?.kind === 'feature' || pendingFeature != null
-  const editingInStage = editingBody || editingFeature
-  const zipperFeature = features.find((feature) => feature.kind === 'zipper') ?? null
+  const editingInStage = editingReference || editingBody || editingFeature
+  const zipperFeature =
+    features.find((feature) =>
+      isTopTube ? feature.kind === 'perimeter-zipper' : feature.kind === 'zipper',
+    ) ?? null
   const editingZipper =
     editingTarget?.kind === 'feature' &&
     zipperFeature != null &&
     editingTarget.id === zipperFeature.id
-  const canPickColor = !pendingFeature && (simulate || !editingBody)
+  const canPickColor =
+    !pendingFeature && (simulate || (!editingBody && !editingReference))
 
   const setModeSafe = (next: 'design' | 'simulate') => {
     restoreSimulateRef.current = false
@@ -199,7 +268,17 @@ export function TraceStage({
   const spaceRef = useRef(false)
   const panRef = useRef<{ sx: number; sy: number; tx: number; ty: number } | null>(null)
   const dragRef = useRef<number | null>(null)
+  const referenceDragRef = useRef<{
+    kind: 'a' | 'b' | 'line'
+    start: Pt
+    a: Pt
+    b: Pt
+  } | null>(null)
   const zipperDragRef = useRef<{ id: string } | null>(null)
+  const topZipperDragRef = useRef<{
+    id: string
+    end: 'start' | 'end'
+  } | null>(null)
   const fittedRef = useRef<string | null>(null)
 
   // Track the stage size.
@@ -301,6 +380,9 @@ export function TraceStage({
         if (pendingFeature) {
           e.preventDefault()
           cancelFeature()
+        } else if (pendingReferencePoint) {
+          e.preventDefault()
+          setPendingReferencePoint(null)
         } else if (selectedColorKey) {
           e.preventDefault()
           setSelectedColorKey(null)
@@ -320,7 +402,15 @@ export function TraceStage({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [undo, redo, pendingFeature, cancelFeature, selectedColorKey])
+  }, [
+    undo,
+    redo,
+    pendingFeature,
+    cancelFeature,
+    pendingReferencePoint,
+    setPendingReferencePoint,
+    selectedColorKey,
+  ])
 
   // Clear placement errors when the tool changes or ends.
   useEffect(() => {
@@ -329,16 +419,19 @@ export function TraceStage({
 
   // The colour picker is only available outside the outline/placement tools.
   useEffect(() => {
-    if ((pendingFeature || (editingBody && !simulate)) && selectedColorKey) {
+    if (
+      (pendingFeature || ((editingBody || editingReference) && !simulate)) &&
+      selectedColorKey
+    ) {
       setSelectedColorKey(null)
     }
-  }, [editingBody, pendingFeature, simulate, selectedColorKey])
+  }, [editingBody, editingReference, pendingFeature, simulate, selectedColorKey])
 
-  // Clear tracing hover affordances when entering or leaving body editing.
+  // Clear tracing hover affordances when entering or leaving an editor.
   useEffect(() => {
     setHoverInsert(null)
     setHover(null)
-  }, [editingBody])
+  }, [editingBody, editingReference])
 
   // Editing the body or a feature always happens in design mode. Restore
   // simulate mode when the editor closes, unless the user chose a mode manually.
@@ -379,6 +472,19 @@ export function TraceStage({
     if (simulate) return
     if (e.button !== 0) return
     const world = screenToWorld(e.clientX, e.clientY)
+    if (editingReference) {
+      if (referenceLine) return
+      if (pendingReferencePoint) {
+        setReferenceLine({
+          a: pendingReferencePoint,
+          b: world,
+          lengthMm: 0,
+        })
+      } else {
+        setPendingReferencePoint(world)
+      }
+      return
+    }
     if (pendingFeature) {
       if (pendingFeature.kind === 'split-piece') {
         const hit = nearestOnPieceBoundaries(snapPieces, world)
@@ -403,10 +509,7 @@ export function TraceStage({
         return
       }
       if (pendingFeature.kind === 'lace-on') {
-        const mmPerPxNow =
-          calibration && polygon.length >= 2
-            ? mmPerPxFromEdge(polygon, calibration.edge, calibration.lengthMm)
-            : null
+        const mmPerPxNow = mmPerPxFromReferenceLine(referenceLine)
         if (!mmPerPxNow) return
         const hit = nearestOnBoundary(polygon, world)
         if (!hit) return
@@ -441,6 +544,27 @@ export function TraceStage({
         addFeaturePoint(mid)
         return
       }
+      if (pendingFeature.kind === 'perimeter-zipper-garage') {
+        const perimeterZipper = features.find(
+          (feature) => feature.kind === 'perimeter-zipper',
+        )
+        if (!perimeterZipper || perimeterZipper.points.length < 2) {
+          setFeatureError('Add the zipper first.')
+          return
+        }
+        const [start, end] = perimeterZipper.points
+        const startDistance = Math.hypot(world.x - start.x, world.y - start.y)
+        const endDistance = Math.hypot(world.x - end.x, world.y - end.y)
+        const threshold = 28 / view.k
+        if (Math.min(startDistance, endDistance) > threshold) {
+          setFeatureError('Click the start or end of the zipper.')
+          return
+        }
+        const garageEnd = startDistance <= endDistance ? 'start' : 'end'
+        setFeatureError(null)
+        addFeaturePoint(garageEnd === 'start' ? start : end, { garageEnd })
+        return
+      }
       const boundary = nearestOnBoundary(polygon, world)
       if (boundary) addFeaturePoint(boundary.point)
       return
@@ -461,6 +585,26 @@ export function TraceStage({
       const p = panRef.current
       setView((v) => ({ ...v, tx: p.tx + (e.clientX - p.sx), ty: p.ty + (e.clientY - p.sy) }))
       setHoverInsert(null)
+      return
+    }
+    if (referenceDragRef.current) {
+      const drag = referenceDragRef.current
+      const world = screenToWorld(e.clientX, e.clientY)
+      const dx = world.x - drag.start.x
+      const dy = world.y - drag.start.y
+      const line =
+        drag.kind === 'line'
+          ? {
+              a: { x: drag.a.x + dx, y: drag.a.y + dy },
+              b: { x: drag.b.x + dx, y: drag.b.y + dy },
+            }
+          : drag.kind === 'a'
+            ? { a: world, b: drag.b }
+            : { a: drag.a, b: world }
+      setReferenceLine(
+        { ...line, lengthMm: referenceLine?.lengthMm ?? 0 },
+        'reference-drag',
+      )
       return
     }
     if (simulate) {
@@ -484,12 +628,48 @@ export function TraceStage({
           )
           if (target) setFeatureError(null)
         }
+      } else if (pendingFeature.kind === 'perimeter-zipper-garage') {
+        const perimeterZipper = features.find(
+          (feature) => feature.kind === 'perimeter-zipper',
+        )
+        if (!perimeterZipper || perimeterZipper.points.length < 2) {
+          setFeatureHover(null)
+        } else {
+          const [start, end] = perimeterZipper.points
+          const startDistance = Math.hypot(world.x - start.x, world.y - start.y)
+          const endDistance = Math.hypot(world.x - end.x, world.y - end.y)
+          setFeatureHover(startDistance <= endDistance ? start : end)
+        }
       } else {
         const boundary = nearestOnBoundary(polygon, world)
         setFeatureHover(boundary ? boundary.point : null)
         setPendingPreviewPoint(
           pendingFeature.kind === 'zipper-garage' && boundary ? boundary.point : null,
         )
+      }
+      return
+    }
+    if (topZipperDragRef.current) {
+      setHoverInsert(null)
+      const world = screenToWorld(e.clientX, e.clientY)
+      const feature = features.find(
+        (item) => item.id === topZipperDragRef.current!.id,
+      )
+      if (!feature || feature.points.length < 2) return
+      const index = nearestVertexIndex(polygon, world)
+      const vertex = polygon[index]
+      const boundary = nearestOnBoundary(polygon, world)
+      const point =
+        vertex &&
+        Math.hypot(vertex.x - world.x, vertex.y - world.y) * view.k <= 10
+          ? vertex
+          : boundary?.point
+      if (!point) return
+      const [start, end] = feature.points
+      if (topZipperDragRef.current.end === 'start') {
+        setZipperSpan(feature.id, point, end)
+      } else {
+        setZipperSpan(feature.id, start, point)
       }
       return
     }
@@ -521,7 +701,11 @@ export function TraceStage({
   }
 
   const endInteraction = (e: ReactPointerEvent<SVGSVGElement>) => {
-    const wasDrag = dragRef.current !== null || zipperDragRef.current !== null
+    const wasDrag =
+      dragRef.current !== null ||
+      referenceDragRef.current !== null ||
+      zipperDragRef.current !== null ||
+      topZipperDragRef.current !== null
     if (panRef.current) {
       panRef.current = null
       setPanning(false)
@@ -539,6 +723,14 @@ export function TraceStage({
         /* ignore */
       }
     }
+    if (referenceDragRef.current) {
+      referenceDragRef.current = null
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      } catch {
+        /* ignore */
+      }
+    }
     if (zipperDragRef.current) {
       zipperDragRef.current = null
       try {
@@ -547,8 +739,38 @@ export function TraceStage({
         /* ignore */
       }
     }
+    if (topZipperDragRef.current) {
+      topZipperDragRef.current = null
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      } catch {
+        /* ignore */
+      }
+    }
     // One undo step for the whole drag, however long it lasted.
     if (wasDrag) endBatch()
+  }
+
+  const onReferenceDragStart = (
+    e: ReactPointerEvent<SVGElement>,
+    kind: 'a' | 'b' | 'line',
+  ) => {
+    if (!editingReference || !referenceLine) return
+    if (e.button !== 0 || spaceRef.current) return
+    e.stopPropagation()
+    e.preventDefault()
+    referenceDragRef.current = {
+      kind,
+      start: screenToWorld(e.clientX, e.clientY),
+      a: referenceLine.a,
+      b: referenceLine.b,
+    }
+    beginBatch()
+    try {
+      svgRef.current?.setPointerCapture(e.pointerId)
+    } catch {
+      /* ignore */
+    }
   }
 
   const onVertexDown = (e: ReactPointerEvent<SVGCircleElement>, i: number) => {
@@ -587,21 +809,47 @@ export function TraceStage({
     }
   }
 
+  const onTopZipperEndDown = (
+    e: ReactPointerEvent<SVGCircleElement>,
+    id: string,
+    end: 'start' | 'end',
+  ) => {
+    if (simulate || pendingFeature || !editingZipper) return
+    if (e.button !== 0 || spaceRef.current) return
+    e.stopPropagation()
+    e.preventDefault()
+    topZipperDragRef.current = { id, end }
+    beginBatch()
+    try {
+      svgRef.current?.setPointerCapture(e.pointerId)
+    } catch {
+      /* ignore */
+    }
+  }
+
   const n = polygon.length
   const pxEdges = n >= 2 ? edgeLengths(polygon) : []
-  const layout = buildBagLayout(polygon, features, calibration)
+  const layout = buildBagLayout(polygon, features, referenceLine)
   const { mmPerPx, zipper, splitInputs, basePieces, pieces, appliedSplits } = layout
+  const topLayout = isTopTube
+    ? buildTopTubeLayout(polygon, features, referenceLine)
+    : null
+  const topSpan = topLayout?.span ?? null
   const c = n >= 1 ? centroid(polygon) : { x: 0, y: 0 }
   const inv = 1 / view.k
   const cursor = panning
     ? 'grabbing'
     : spaceDown
       ? 'grab'
-      : pendingFeature || editingBody
-        ? hoverInsert
-          ? 'copy'
+      : editingReference
+        ? referenceLine
+          ? 'move'
           : 'crosshair'
-        : 'default'
+        : pendingFeature || editingBody
+          ? hoverInsert
+            ? 'copy'
+            : 'crosshair'
+          : 'default'
 
   const zipperWidthMm = zipperFeature?.widthMm ?? ZIPPER_WIDTH_MM
   const zipperVisibleMm = zipperVisibleWidthMm(zipperWidthMm, SEAM_ALLOWANCE_MM)
@@ -639,6 +887,7 @@ export function TraceStage({
 
   const sharpTargets = [
     ...(zipper ? [zipper.zipper.start, zipper.zipper.end] : []),
+    ...(topSpan ? [topSpan.start, topSpan.end] : []),
     ...appliedSplits.flatMap(({ segments }) =>
       segments.flatMap((segment) => [segment.a, segment.b]),
     ),
@@ -769,6 +1018,93 @@ export function TraceStage({
   const hydrationPreview =
     pendingFeature?.kind === 'hydration-port' && featureHover ? featureHover : null
   const toPoints = (poly: Pt[]) => poly.map((p) => `${p.x},${p.y}`).join(' ')
+  const topZipperPoints = topSpan ? topTubeArcPoints(polygon, topSpan) : []
+  const topZipperZigzag = simulate
+    ? zigzagPolyline(topZipperPoints, 0.9 * inv, 4.5 * inv)
+    : []
+  const topZipperMidpoint = topSpan ? topTubeArcMidpoint(polygon, topSpan) : null
+  const topZipperLabel = (() => {
+    if (!topZipperMidpoint || !topSpan) return null
+    if (topSpan.length * view.k < 90) return null
+    const dx = topZipperMidpoint.x - c.x
+    const dy = topZipperMidpoint.y - c.y
+    const length = Math.hypot(dx, dy) || 1
+    return {
+      x: topZipperMidpoint.x + (dx / length) * 15 * inv,
+      y: topZipperMidpoint.y + (dy / length) * 15 * inv,
+    }
+  })()
+  const garageFeature =
+    features.find((feature) => feature.kind === 'perimeter-zipper-garage') ??
+    null
+  const garageLengthMm =
+    garageFeature?.garageLengthMm ?? TOP_TUBE_ZIPPER_GARAGE_MM
+  const garageEnd =
+    garageFeature?.garageEnd ??
+    (garageFeature?.points[0] && topSpan
+      ? Math.hypot(
+          garageFeature.points[0].x - topSpan.start.x,
+          garageFeature.points[0].y - topSpan.start.y,
+        ) <=
+        Math.hypot(
+          garageFeature.points[0].x - topSpan.end.x,
+          garageFeature.points[0].y - topSpan.end.y,
+        )
+        ? 'start'
+        : 'end'
+      : 'end')
+  const garageWidthPx = mmPerPx
+    ? (garageFeature?.widthMm ?? zipperWidthMm) / mmPerPx
+    : null
+  const garagePoints =
+    isTopTube && topSpan && garageFeature && mmPerPx && garageWidthPx != null
+      ? topTubeSpanPortion(
+          polygon,
+          topSpan,
+          garageEnd,
+          garageLengthMm / mmPerPx,
+        )
+      : []
+  const pendingGarageEnd =
+    pendingFeature?.kind === 'perimeter-zipper-garage' &&
+    featureHover &&
+    topSpan
+      ? Math.hypot(
+          featureHover.x - topSpan.start.x,
+          featureHover.y - topSpan.start.y,
+        ) <=
+        Math.hypot(
+          featureHover.x - topSpan.end.x,
+          featureHover.y - topSpan.end.y,
+        )
+        ? 'start'
+        : 'end'
+      : null
+  const pendingGaragePoints =
+    pendingGarageEnd && topSpan && mmPerPx && zipperFeature
+      ? topTubeSpanPortion(
+          polygon,
+          topSpan,
+          pendingGarageEnd,
+          TOP_TUBE_ZIPPER_GARAGE_MM / mmPerPx,
+        )
+      : []
+  const pullFeature =
+    features.find((feature) => feature.kind === 'perimeter-zipper-pull') ??
+    null
+  const pullEnd = topTubePullEnd(features)
+  const pullWidthPx = mmPerPx
+    ? (pullFeature?.widthMm ?? PULL_TAB_WIDTH_MM) / mmPerPx
+    : null
+  const pullPoints =
+    isTopTube && topSpan && pullFeature && mmPerPx && pullWidthPx != null
+      ? topTubeSpanPortion(
+          polygon,
+          topSpan,
+          pullEnd,
+          PULL_TAB_FINISHED_MM / mmPerPx,
+        )
+      : []
   const zipperLabel = (() => {
     if (!zipper) return null
     const zs = zipper.zipper.start
@@ -1017,7 +1353,6 @@ export function TraceStage({
               polygon.map((p, i) => {
                 const q = polygon[(i + 1) % n]
                 if (!q) return null
-                const isRef = calibration?.edge === i
                 const isHover = hoverInsert?.edge === i
                 return (
                   <line
@@ -1026,8 +1361,8 @@ export function TraceStage({
                     y1={p.y}
                     x2={q.x}
                     y2={q.y}
-                    stroke={isHover ? '#0284c7' : isRef ? '#f59e0b' : '#2f6fed'}
-                    strokeWidth={(isHover || isRef ? 3.5 : 2) * inv}
+                    stroke={isHover ? '#0284c7' : '#2f6fed'}
+                    strokeWidth={(isHover ? 3.5 : 2) * inv}
                     strokeLinecap="round"
                     style={{ pointerEvents: 'none' }}
                   />
@@ -1269,6 +1604,350 @@ export function TraceStage({
               </g>
             )}
 
+            {isTopTube &&
+              zipperFeature &&
+              topSpan &&
+              topZipperPoints.length > 1 && (
+                <g
+                  data-color-key={ZIPPER_KEY}
+                  style={{
+                    pointerEvents: canPickColor || editingZipper ? 'all' : 'none',
+                    cursor: canPickColor ? 'pointer' : undefined,
+                  }}
+                  onClick={(e) => {
+                    if (!canPickColor || editingZipper) return
+                    e.stopPropagation()
+                    setSelectedColorKey(ZIPPER_KEY)
+                  }}
+                >
+                  {!simulate && editingZipper && (
+                    <title>Drag either end around the outline</title>
+                  )}
+                  {simulate ? (
+                    <>
+                      <polyline
+                        points={toPoints(topZipperPoints)}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.55)"
+                        strokeWidth={2.8 * inv}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                      <polyline
+                        points={toPoints(
+                          topZipperZigzag.length > 1
+                            ? topZipperZigzag
+                            : topZipperPoints,
+                        )}
+                        fill="none"
+                        stroke={zipperColor}
+                        strokeWidth={1.05 * inv}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      {zipperVisiblePx != null && zipperVisiblePx > 0 && (
+                        <>
+                          <polyline
+                            points={toPoints(topZipperPoints)}
+                            fill="none"
+                            stroke="#ffffff"
+                            strokeWidth={zipperVisiblePx + 3 * inv}
+                            strokeLinejoin="round"
+                            strokeLinecap="round"
+                            opacity={0.85}
+                            style={{ pointerEvents: 'none' }}
+                          />
+                          <polyline
+                            points={toPoints(topZipperPoints)}
+                            fill="none"
+                            stroke={zipperColor}
+                            strokeWidth={zipperVisiblePx}
+                            strokeLinejoin="round"
+                            strokeLinecap="round"
+                            opacity={0.45}
+                            style={{ pointerEvents: 'none' }}
+                          />
+                        </>
+                      )}
+                      <polyline
+                        points={toPoints(topZipperPoints)}
+                        fill="none"
+                        stroke={zipperColor}
+                        strokeWidth={2 * inv}
+                        strokeDasharray={`${7 * inv} ${5 * inv}`}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                      {topZipperLabel && (
+                        <text
+                          x={topZipperLabel.x}
+                          y={topZipperLabel.y}
+                          fontSize={LABEL_FONT_PX * inv}
+                          fontWeight={700}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fill={zipperColor}
+                          stroke="#ffffff"
+                          strokeWidth={LABEL_HALO_PX * inv}
+                          paintOrder="stroke"
+                          style={{ pointerEvents: 'none' }}
+                        >
+                          {`zipper · ${formatLength(zipperVisibleMm, units)}`}
+                        </text>
+                      )}
+                    </>
+                  )}
+                  <polyline
+                    points={toPoints(topZipperPoints)}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={18 * inv}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    pointerEvents={
+                      canPickColor && !editingZipper ? 'stroke' : 'none'
+                    }
+                  />
+                  {!simulate && editingZipper && (
+                    <>
+                      {(
+                        [
+                          ['start', topSpan.start],
+                          ['end', topSpan.end],
+                        ] as const
+                      ).map(([end, point]) => (
+                        <g key={`top-zipper-${end}`}>
+                          <circle
+                            cx={point.x}
+                            cy={point.y}
+                            r={6.5 * inv}
+                            fill="#ffffff"
+                            stroke={zipperColor}
+                            strokeWidth={2 * inv}
+                            style={{ pointerEvents: 'none' }}
+                          />
+                          <circle
+                            cx={point.x}
+                            cy={point.y}
+                            r={16 * inv}
+                            fill="transparent"
+                            pointerEvents="all"
+                            style={{ cursor: 'grab' }}
+                            onPointerDown={(e) =>
+                              onTopZipperEndDown(e, zipperFeature.id, end)
+                            }
+                          >
+                            <title>Drag to change the zipper end</title>
+                          </circle>
+                        </g>
+                      ))}
+                    </>
+                  )}
+                </g>
+              )}
+
+            {isTopTube &&
+              garageFeature &&
+              garagePoints.length > 1 &&
+              garageWidthPx != null && (
+                <g
+                  data-color-key={garageFeature.id}
+                  style={{
+                    pointerEvents: canPickColor ? 'all' : 'none',
+                    cursor: canPickColor ? 'pointer' : undefined,
+                  }}
+                  onClick={(e) => {
+                    if (!canPickColor) return
+                    e.stopPropagation()
+                    setSelectedColorKey(garageFeature.id)
+                  }}
+                >
+                  {simulate ? (
+                    <>
+                      <polyline
+                        points={toPoints(garagePoints)}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.55)"
+                        strokeWidth={3.4 * inv}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                      <polyline
+                        points={toPoints(garagePoints)}
+                        fill="none"
+                        stroke={featureColor(garageFeature)}
+                        strokeWidth={1.9 * inv}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <polyline
+                        points={toPoints(garagePoints)}
+                        fill="none"
+                        stroke="#ffffff"
+                        strokeWidth={garageWidthPx + 3 * inv}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        opacity={0.85}
+                        style={{ pointerEvents: 'none' }}
+                      />
+                      <polyline
+                        points={toPoints(garagePoints)}
+                        fill="none"
+                        stroke={featureColor(garageFeature)}
+                        strokeWidth={garageWidthPx}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        opacity={0.7}
+                        style={{ pointerEvents: 'none' }}
+                      />
+                      <polyline
+                        points={toPoints(garagePoints)}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.85)"
+                        strokeWidth={1.2 * inv}
+                        strokeDasharray={`${4 * inv} ${4 * inv}`}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                    </>
+                  )}
+                </g>
+              )}
+
+            {isTopTube &&
+              pullFeature &&
+              pullPoints.length > 1 &&
+              pullWidthPx != null && (
+                <g
+                  data-color-key={pullFeature.id}
+                  style={{
+                    pointerEvents: canPickColor ? 'all' : 'none',
+                    cursor: canPickColor ? 'pointer' : undefined,
+                  }}
+                  onClick={(e) => {
+                    if (!canPickColor) return
+                    e.stopPropagation()
+                    setSelectedColorKey(pullFeature.id)
+                  }}
+                >
+                  {simulate ? (
+                    <>
+                      <polyline
+                        points={toPoints(pullPoints)}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.55)"
+                        strokeWidth={3.4 * inv}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                      <polyline
+                        points={toPoints(pullPoints)}
+                        fill="none"
+                        stroke={featureColor(pullFeature)}
+                        strokeWidth={1.9 * inv}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <polyline
+                        points={toPoints(pullPoints)}
+                        fill="none"
+                        stroke="#ffffff"
+                        strokeWidth={pullWidthPx + 3 * inv}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        opacity={0.85}
+                        style={{ pointerEvents: 'none' }}
+                      />
+                      <polyline
+                        points={toPoints(pullPoints)}
+                        fill="none"
+                        stroke={featureColor(pullFeature)}
+                        strokeWidth={pullWidthPx}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        opacity={0.7}
+                        style={{ pointerEvents: 'none' }}
+                      />
+                      <polyline
+                        points={toPoints(pullPoints)}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.85)"
+                        strokeWidth={1.2 * inv}
+                        strokeDasharray={`${4 * inv} ${4 * inv}`}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                    </>
+                  )}
+                </g>
+              )}
+
+            {!simulate &&
+              pendingGarageEnd &&
+              pendingGaragePoints.length > 1 && (
+                <polyline
+                  points={toPoints(pendingGaragePoints)}
+                  fill="none"
+                  stroke={withAlpha(
+                    DEFAULT_COLORS['perimeter-zipper-garage'],
+                    0.5,
+                  )}
+                  strokeWidth={garageWidthPx ?? 10 * inv}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  strokeDasharray={`${5 * inv} ${4 * inv}`}
+                  style={{ pointerEvents: 'none' }}
+                />
+              )}
+
+            {!simulate &&
+              pendingFeature?.kind === 'perimeter-zipper-garage' &&
+              topSpan && (
+                <>
+                  {(
+                    [
+                      ['start', topSpan.start],
+                      ['end', topSpan.end],
+                    ] as const
+                  ).map(([end, point]) => (
+                    <circle
+                      key={`garage-end-${end}`}
+                      cx={point.x}
+                      cy={point.y}
+                      r={6.5 * inv}
+                      fill={
+                        pendingGarageEnd === end
+                          ? withAlpha(DEFAULT_COLORS['perimeter-zipper-garage'], 0.45)
+                          : '#ffffff'
+                      }
+                      stroke={DEFAULT_COLORS['perimeter-zipper-garage']}
+                      strokeWidth={2 * inv}
+                      style={{ pointerEvents: 'none' }}
+                    >
+                      <title>Zipper {end}</title>
+                    </circle>
+                  ))}
+                </>
+              )}
+
             {!simulate &&
               appliedSplits.map(({ id, segments }) => {
                 const feature = features.find((item) => item.id === id)
@@ -1320,7 +1999,14 @@ export function TraceStage({
               })}
 
             {features.map((feature) => {
-              if (feature.kind === 'zipper') return null
+              if (
+                feature.kind === 'zipper' ||
+                feature.kind === 'perimeter-zipper' ||
+                feature.kind === 'perimeter-zipper-garage' ||
+                feature.kind === 'perimeter-zipper-pull'
+              ) {
+                return null
+              }
 
               if (feature.kind === 'velcro-strap') {
                 if (!mmPerPx || !velcroDepthPx || feature.points.length < 1) return null
@@ -1426,24 +2112,50 @@ export function TraceStage({
                     <circle
                       cx={point.x}
                       cy={point.y}
-                      r={8 * inv}
-                      fill={
-                        simulate
-                          ? HYDRATION_PORT_COLOR
-                          : withAlpha(HYDRATION_PORT_COLOR, 0.35)
-                      }
-                      stroke={HYDRATION_PORT_COLOR}
-                      strokeWidth={1.5 * inv}
+                      r={simulate ? 10 * inv : 14 * inv}
+                      fill={simulate ? HYDRATION_PORT_COLOR : 'none'}
+                      fillOpacity={simulate ? 0.9 : 0}
+                      stroke="#ffffff"
+                      strokeWidth={simulate ? 2.5 * inv : 6 * inv}
+                      opacity={0.95}
                     />
                     <circle
                       cx={point.x}
                       cy={point.y}
-                      r={3 * inv}
-                      fill={simulate ? '#0f172a' : '#ffffff'}
-                      fillOpacity={simulate ? 0.9 : 0.8}
+                      r={simulate ? 7 * inv : 12 * inv}
+                      fill={
+                        simulate
+                          ? HYDRATION_PORT_COLOR
+                          : withAlpha(HYDRATION_PORT_COLOR, 0.2)
+                      }
                       stroke={HYDRATION_PORT_COLOR}
-                      strokeWidth={inv}
+                      strokeWidth={2.5 * inv}
                     />
+                    <circle
+                      cx={point.x}
+                      cy={point.y}
+                      r={3.5 * inv}
+                      fill={simulate ? '#0f172a' : '#ffffff'}
+                      fillOpacity={simulate ? 0.9 : 1}
+                      stroke={HYDRATION_PORT_COLOR}
+                      strokeWidth={1.5 * inv}
+                    />
+                    {!simulate && (
+                      <text
+                        x={point.x}
+                        y={point.y + 25 * inv}
+                        fontSize={LABEL_FONT_PX * inv}
+                        fontWeight={700}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        fill={HYDRATION_PORT_COLOR}
+                        stroke="#ffffff"
+                        strokeWidth={LABEL_HALO_PX * inv}
+                        paintOrder="stroke"
+                      >
+                        PORT
+                      </text>
+                    )}
                   </g>
                 )
               }
@@ -1598,17 +2310,28 @@ export function TraceStage({
                 <circle
                   cx={hydrationPreview.x}
                   cy={hydrationPreview.y}
-                  r={8 * inv}
+                  r={14 * inv}
                   fill="none"
-                  stroke={HYDRATION_PORT_COLOR}
-                  strokeWidth={1.5 * inv}
-                  strokeDasharray={`${3 * inv} ${2 * inv}`}
+                  stroke="#ffffff"
+                  strokeWidth={6 * inv}
+                  opacity={0.95}
                 />
                 <circle
                   cx={hydrationPreview.x}
                   cy={hydrationPreview.y}
-                  r={2.5 * inv}
+                  r={12 * inv}
+                  fill={withAlpha(HYDRATION_PORT_COLOR, 0.2)}
+                  stroke={HYDRATION_PORT_COLOR}
+                  strokeWidth={2.5 * inv}
+                  strokeDasharray={`${4 * inv} ${2.5 * inv}`}
+                />
+                <circle
+                  cx={hydrationPreview.x}
+                  cy={hydrationPreview.y}
+                  r={3.5 * inv}
                   fill={HYDRATION_PORT_COLOR}
+                  stroke="#ffffff"
+                  strokeWidth={1.5 * inv}
                 />
               </g>
             )}
@@ -1727,8 +2450,6 @@ export function TraceStage({
             {!simulate &&
               editingBody &&
               polygon.map((p, i) => {
-                const touchesRef =
-                  calibration?.edge === i || calibration?.edge === (i - 1 + n) % n
               return (
                 <circle
                   key={`vertex-${i}`}
@@ -1736,7 +2457,7 @@ export function TraceStage({
                   cy={p.y}
                   r={(hover === i ? 7.5 : 5.5) * inv}
                   fill="#ffffff"
-                  stroke={touchesRef ? '#f59e0b' : '#2f6fed'}
+                  stroke="#2f6fed"
                   strokeWidth={2 * inv}
                   style={{ cursor: 'grab', pointerEvents: 'all' }}
                   onPointerDown={(e) => onVertexDown(e, i)}
@@ -1746,6 +2467,98 @@ export function TraceStage({
                 />
               )
             })}
+
+            {!simulate && editingReference && (
+              <g style={{ pointerEvents: 'all' }}>
+                {pendingReferencePoint && (
+                  <circle
+                    cx={pendingReferencePoint.x}
+                    cy={pendingReferencePoint.y}
+                    r={6 * inv}
+                    fill="#ffffff"
+                    stroke="#f59e0b"
+                    strokeWidth={2 * inv}
+                    style={{ pointerEvents: 'none' }}
+                  />
+                )}
+                {referenceLine && (
+                  <>
+                    <line
+                      x1={referenceLine.a.x}
+                      y1={referenceLine.a.y}
+                      x2={referenceLine.b.x}
+                      y2={referenceLine.b.y}
+                      stroke="#ffffff"
+                      strokeWidth={8 * inv}
+                      strokeLinecap="round"
+                      opacity={0.9}
+                      style={{ pointerEvents: 'none' }}
+                    />
+                    <line
+                      x1={referenceLine.a.x}
+                      y1={referenceLine.a.y}
+                      x2={referenceLine.b.x}
+                      y2={referenceLine.b.y}
+                      stroke="#f59e0b"
+                      strokeWidth={3 * inv}
+                      strokeLinecap="round"
+                      style={{ pointerEvents: 'none' }}
+                    />
+                    <line
+                      x1={referenceLine.a.x}
+                      y1={referenceLine.a.y}
+                      x2={referenceLine.b.x}
+                      y2={referenceLine.b.y}
+                      stroke="transparent"
+                      strokeWidth={22 * inv}
+                      strokeLinecap="round"
+                      pointerEvents="stroke"
+                      style={{ cursor: 'move' }}
+                      onPointerDown={(e) => onReferenceDragStart(e, 'line')}
+                    >
+                      <title>Drag the reference line</title>
+                    </line>
+                    {(
+                      [
+                        ['a', referenceLine.a],
+                        ['b', referenceLine.b],
+                      ] as const
+                    ).map(([kind, point]) => (
+                      <circle
+                        key={`reference-${kind}`}
+                        cx={point.x}
+                        cy={point.y}
+                        r={8 * inv}
+                        fill="#ffffff"
+                        stroke="#f59e0b"
+                        strokeWidth={2.5 * inv}
+                        style={{ cursor: 'grab' }}
+                        onPointerDown={(e) => onReferenceDragStart(e, kind)}
+                      >
+                        <title>Drag to move the reference endpoint</title>
+                      </circle>
+                    ))}
+                    <text
+                      x={(referenceLine.a.x + referenceLine.b.x) / 2}
+                      y={(referenceLine.a.y + referenceLine.b.y) / 2 - 12 * inv}
+                      fontSize={LABEL_FONT_PX * inv}
+                      fontWeight={700}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fill="#b45309"
+                      stroke="#ffffff"
+                      strokeWidth={LABEL_HALO_PX * inv}
+                      paintOrder="stroke"
+                      style={{ pointerEvents: 'none' }}
+                    >
+                      {referenceLine.lengthMm > 0
+                        ? `Reference line · ${formatLength(referenceLine.lengthMm, units)}`
+                        : 'Enter the reference length'}
+                    </text>
+                  </>
+                )}
+              </g>
+            )}
           </g>
         </svg>
       )}
@@ -1824,10 +2637,19 @@ export function TraceStage({
                     ? pendingFeature.editId
                       ? 'Click the perimeter point where the strip ends should meet'
                       : 'Click the bag outline where the perimeter strip ends should meet'
-                    : pendingFeature.points.length === 0
-                      ? 'Click the first point on the bag outline'
-                      : 'Click the second point on the bag outline'
-            : editingBody
+                    : pendingFeature.kind === 'perimeter-zipper-garage'
+                      ? (featureError ??
+                        'Click the start or end of the zipper to place the garage')
+                      : pendingFeature.points.length === 0
+                        ? 'Click the first point on the bag outline'
+                        : 'Click the second point on the bag outline'
+            : editingReference
+              ? referenceLine
+                ? 'Drag an endpoint or the line to move it · enter its measured length in the sidebar'
+                : pendingReferencePoint
+                  ? 'Click the second point of the reference line'
+                  : 'Click the first point of the reference line'
+              : editingBody
               ? polygon.length < 3
                 ? 'Click the photo to add points — at least 3 are needed · space/middle-drag to pan'
                 : 'Click to add a point · drag to move · right-click to delete · click Done in the sidebar when finished · space/middle-drag to pan'

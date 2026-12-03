@@ -1,6 +1,13 @@
+import type { BagType } from '../model'
 import type { Pt } from '../geometry/types'
 
-export type PatternGroup = 'camera' | 'far' | 'strip' | 'garage' | 'zipper'
+export type PatternGroup =
+  | 'camera'
+  | 'far'
+  | 'zip-strip'
+  | 'strip'
+  | 'garage'
+  | 'zipper'
 
 export type PatternMarkSource =
   | 'outline'
@@ -93,9 +100,11 @@ export type AssemblyDiagramKind =
   | 'zipper-ends'
   | 'zipper'
   | 'garage'
+  | 'garage-flap'
   | 'mark'
   | 'hardware'
   | 'strip'
+  | 'gusset'
   | 'join-camera'
   | 'join-far'
 
@@ -132,6 +141,7 @@ export interface AssemblyStep {
 }
 
 export interface PatternDocument {
+  bagType: BagType
   pieces: PatternPiece[]
   bom: PatternBomItem[]
   /** Numbered assembly steps, in the order the bag is sewn. */

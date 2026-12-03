@@ -21,7 +21,7 @@ const square: Pt[] = [
   { x: 0, y: 100 },
 ]
 
-const calibration = { edge: 0, lengthMm: 500 }
+const referenceLine = { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 }
 
 const requiredZipper: BagFeature = {
   id: 'required-zipper',
@@ -49,7 +49,7 @@ function build(features: BagFeature[] = []) {
       ...(hasHydrationPort ? [] : [requiredHydrationPort]),
       ...features,
     ],
-    calibration,
+    referenceLine,
     thicknessMm: 30,
     velcroWidthMm: 50.8,
     mirrorSplitsToFarSide: false,
@@ -88,6 +88,7 @@ function pieceOfSize(id: string, width: number, height: number): PatternPiece {
 
 function documentOf(pieces: PatternPiece[]): PatternDocument {
   return {
+    bagType: 'frame',
     pieces,
     bom: [],
     construction: [],
@@ -104,7 +105,7 @@ function buildExample(): PatternDocument {
   const result = buildPatternDocument({
     polygon: EXAMPLE_PROJECT.polygon,
     features: EXAMPLE_PROJECT.features,
-    calibration: EXAMPLE_PROJECT.calibration,
+    referenceLine: EXAMPLE_PROJECT.referenceLine ?? null,
     thicknessMm: EXAMPLE_PROJECT.thicknessMm,
     velcroWidthMm: EXAMPLE_PROJECT.velcroWidthMm ?? 50.8,
     mirrorSplitsToFarSide: false,

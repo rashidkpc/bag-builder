@@ -16,7 +16,7 @@ describe('PatternPage', () => {
         { x: 100, y: 100 },
         { x: 0, y: 100 },
       ],
-      calibration: { edge: 0, lengthMm: 500 },
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 30,
       features: [
         {
@@ -185,5 +185,64 @@ describe('PatternPage', () => {
 
     render(<PatternPage onBack={() => {}} />)
     expect(screen.getByText(/Add a zipper and a hydration port/i)).toBeTruthy()
+  })
+})
+
+describe('PatternPage top tube pieces', () => {
+  afterEach(() => cleanup())
+
+  beforeEach(() => {
+    useProjectStore.getState().reset()
+    useProjectStore.getState().chooseBagType('top-tube')
+    useProjectStore.setState({
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
+      thicknessMm: 50,
+      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 50 },
+      features: [
+        {
+          id: 'zip',
+          kind: 'perimeter-zipper',
+          points: [
+            { x: 0, y: 0 },
+            { x: 100, y: 0 },
+          ],
+          widthMm: 33.3,
+        },
+        {
+          id: 'velcro',
+          kind: 'velcro-strap',
+          points: [{ x: 50, y: 100 }],
+          widthMm: 38,
+        },
+      ],
+    })
+  })
+
+  it('shows the side panels, zip panel and bottom panel', () => {
+    render(<PatternPage onBack={() => {}} />)
+
+    expect(screen.getByText('Camera-side panel')).toBeTruthy()
+    expect(screen.getByText('Far-side panel')).toBeTruthy()
+    expect(screen.getByText('Zip panel strip (camera side)')).toBeTruthy()
+    expect(screen.getByText('Zip panel strip (far side)')).toBeTruthy()
+    expect(screen.getByText('Bottom panel strip')).toBeTruthy()
+    expect(screen.getAllByText('Zipper panel').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Bottom panel').length).toBeGreaterThan(0)
+  })
+
+  it('does not show frame-bag-only legend or BOM items', () => {
+    render(<PatternPage onBack={() => {}} />)
+
+    expect(screen.queryByText(/Hydration port/)).toBeNull()
+    expect(screen.queryByText(/Lace mark/)).toBeNull()
+    expect(screen.getByText(/Free edge/)).toBeTruthy()
+    expect(screen.getByText('Zipper')).toBeTruthy()
+    expect(screen.getAllByText(/Velcro strap/).length).toBeGreaterThan(0)
   })
 })

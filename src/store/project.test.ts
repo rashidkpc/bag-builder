@@ -21,6 +21,17 @@ function seedTriangle() {
   store().addVertex({ x: 10, y: 10 })
 }
 
+const completeReference = {
+  a: { x: 0, y: 0 },
+  b: { x: 10, y: 0 },
+  lengthMm: 500,
+}
+
+function continueWithBody() {
+  store().setReferenceLine(completeReference)
+  store().continueToBody()
+}
+
 describe('polygon undo / redo', () => {
   beforeEach(reset)
 
@@ -86,20 +97,22 @@ describe('polygon undo / redo', () => {
     expect(store().polygon).toHaveLength(3)
   })
 
-  it('keeps the calibration edge pointing at the same edge after inserting before it', () => {
+  it('leaves the independent reference line untouched when inserting a vertex', () => {
     seedTriangle()
-    store().setCalibration({ edge: 2, lengthMm: 100 })
-    store().insertVertex(1, { x: 5, y: 0 }) // splits edge 0
-    expect(store().calibration?.edge).toBe(3)
+    const line = { a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, lengthMm: 100 }
+    store().setReferenceLine(line)
+    store().insertVertex(1, { x: 5, y: 0 })
+    expect(store().referenceLine).toEqual(line)
   })
 
-  it('restores calibration together with the polygon on undo', () => {
+  it('restores the reference line together with the polygon on undo', () => {
     seedTriangle()
-    store().setCalibration({ edge: 0, lengthMm: 500 })
+    const line = { a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, lengthMm: 500 }
+    store().setReferenceLine(line)
     store().addVertex({ x: 0, y: 20 })
     store().undo()
     expect(store().polygon).toHaveLength(3)
-    expect(store().calibration).toEqual({ edge: 0, lengthMm: 500 })
+    expect(store().referenceLine).toEqual(line)
   })
 
   it('clears the redo stack after a new edit', () => {
@@ -592,8 +605,12 @@ describe('document undo / redo', () => {
 describe('body editor target', () => {
   beforeEach(reset)
 
-  it('opens for a new image and again when the outline is cleared', () => {
+  it('starts with the reference line and opens the body once it is measured', () => {
     store().setImage({ src: 'x', width: 10, height: 10 })
+    expect(store().editingTarget).toEqual({ kind: 'reference' })
+
+    store().setReferenceLine(completeReference)
+    store().continueToBody()
     expect(store().editingTarget).toEqual({ kind: 'body' })
 
     seedTriangle()
@@ -605,6 +622,12 @@ describe('body editor target', () => {
     expect(store().polygon).toHaveLength(0)
   })
 
+  it('does not let the body editor open before the reference line is complete', () => {
+    store().setImage({ src: 'x', width: 10, height: 10 })
+    store().startEditBody()
+    expect(store().editingTarget).toEqual({ kind: 'reference' })
+  })
+
   it('does not open the body editor without an image', () => {
     store().addVertex({ x: 0, y: 0 })
     store().clearPolygon()
@@ -613,6 +636,7 @@ describe('body editor target', () => {
 
   it('stays open across undo and redo of body points', () => {
     store().setImage({ src: 'x', width: 10, height: 10 })
+    continueWithBody()
     store().addVertex({ x: 0, y: 0 })
     expect(store().editingTarget).toEqual({ kind: 'body' })
 
@@ -629,7 +653,7 @@ describe('body editor target', () => {
     store().hydrate({
       image: { src: 'x', width: 10, height: 10 },
       polygon: [{ x: 0, y: 0 }],
-      calibration: null,
+      referenceLine: completeReference,
       thicknessMm: 50,
       features: [],
       velcroWidthMm: 50.8,
@@ -647,8 +671,22 @@ describe('body editor target', () => {
     expect(store().editingTarget).toBeNull()
   })
 
+  it('opens the reference line for an unmeasured hydrated project', () => {
+    store().hydrate({
+      image: { src: 'x', width: 10, height: 10 },
+      polygon: [],
+      referenceLine: null,
+      thicknessMm: 50,
+      features: [],
+      velcroWidthMm: 50.8,
+      patternColors: {},
+    })
+    expect(store().editingTarget).toEqual({ kind: 'reference' })
+  })
+
   it('closes the body editor when a feature is added', () => {
     store().setImage({ src: 'x', width: 10, height: 10 })
+    continueWithBody()
     seedTriangle()
     expect(store().editingTarget).toEqual({ kind: 'body' })
 
@@ -657,5 +695,300 @@ describe('body editor target', () => {
 
     store().addFeaturePoint({ x: 0, y: 0 })
     expect(store().editingTarget?.kind).toBe('feature')
+  })
+})
+
+describe('reference line', () => {
+  beforeEach(reset)
+
+  it('starts a new photo in reference mode and builds the line from two clicks', () => {
+    store().setImage({ src: 'x', width: 10, height: 10 })
+    expect(store().editingTarget).toEqual({ kind: 'reference' })
+
+    store().setPendingReferencePoint({ x: 0, y: 0 })
+    store().setReferenceLine({
+      a: { x: 0, y: 0 },
+      b: { x: 10, y: 0 },
+      lengthMm: 0,
+    })
+    expect(store().referenceLine?.lengthMm).toBe(0)
+    expect(store().pendingReferencePoint).toBeNull()
+
+    store().setReferenceLength(500)
+    expect(store().referenceLine).toEqual(completeReference)
+  })
+
+  it('will not continue to the body until the line is measured', () => {
+    store().setImage({ src: 'x', width: 10, height: 10 })
+    store().setReferenceLine({
+      a: { x: 0, y: 0 },
+      b: { x: 10, y: 0 },
+      lengthMm: 0,
+    })
+    store().continueToBody()
+    expect(store().editingTarget).toEqual({ kind: 'reference' })
+
+    store().setReferenceLength(500)
+    store().continueToBody()
+    expect(store().editingTarget).toEqual({ kind: 'body' })
+  })
+
+  it('does not mix reference points into the bag outline', () => {
+    store().setImage({ src: 'x', width: 10, height: 10 })
+    store().setReferenceLine(completeReference)
+    expect(store().polygon).toHaveLength(0)
+  })
+
+  it('invalidates confirmed measurements when the line moves', () => {
+    store().setImage({ src: 'x', width: 10, height: 10 })
+    store().setReferenceLine(completeReference)
+    store().confirmMeasurements()
+    expect(store().confirmedMeasurements).not.toBeNull()
+
+    store().setReferenceLine({
+      a: { x: 0, y: 0 },
+      b: { x: 8, y: 0 },
+      lengthMm: 500,
+    })
+    expect(store().confirmedMeasurements).toBeNull()
+  })
+
+  it('migrates an old calibrated project to a reference line', () => {
+    store().hydrate({
+      image: { src: 'x', width: 10, height: 10 },
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 10, y: 10 },
+      ],
+      calibration: { edge: 0, lengthMm: 500 },
+      thicknessMm: 50,
+      features: [],
+      velcroWidthMm: 50.8,
+      patternColors: {},
+    })
+    expect(store().referenceLine).toEqual(completeReference)
+  })
+})
+
+describe('bag types', () => {
+  beforeEach(reset)
+
+  function seedSquare() {
+    store().addVertex({ x: 0, y: 0 })
+    store().addVertex({ x: 100, y: 0 })
+    store().addVertex({ x: 100, y: 100 })
+    store().addVertex({ x: 0, y: 100 })
+  }
+
+  it('choosing a top tube bag clears the project and uses 38 mm velcro', () => {
+    store().chooseBagType('top-tube')
+    expect(store().bagType).toBe('top-tube')
+    expect(store().polygon).toHaveLength(0)
+    expect(store().image).toBeNull()
+    expect(store().velcroWidthMm).toBe(38)
+  })
+
+  it('adds a perimeter zipper with the top edge as its default span', () => {
+    store().chooseBagType('top-tube')
+    seedSquare()
+    store().addZipper()
+
+    const zipper = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper',
+    )!
+    expect(zipper.points).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+    ])
+    expect(zipper.insetMm).toBeUndefined()
+  })
+
+  it('keeps a frame bag zipper on the side panel', () => {
+    store().chooseBagType('frame')
+    seedSquare()
+    store().addZipper()
+
+    const zipper = store().features.find((feature) => feature.kind === 'zipper')!
+    expect(zipper.points).toHaveLength(0)
+    expect(zipper.insetMm).toBe(25.4)
+  })
+
+  it('spans any continuous run of edges, not just the top edge', () => {
+    store().chooseBagType('top-tube')
+    seedSquare()
+    store().addZipper()
+    const id = store().features[0].id
+
+    store().setZipperSpan(id, { x: 0, y: 0 }, { x: 100, y: 100 })
+    expect(store().features[0].points).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 100 },
+    ])
+
+    // The right edge alone, which does not include the topmost edge.
+    store().setZipperSpan(id, { x: 100, y: 0 }, { x: 100, y: 100 })
+    expect(store().features[0].points).toEqual([
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ])
+  })
+
+  it('filters hydrated features to the selected bag type', () => {
+    store().hydrate({
+      bagType: 'top-tube',
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
+      thicknessMm: 50,
+      features: [
+        { id: 'zipper', kind: 'zipper', points: [] },
+        { id: 'port', kind: 'hydration-port', points: [{ x: 50, y: 0 }] },
+        { id: 'perimeter', kind: 'perimeter-zipper', points: [] },
+        { id: 'velcro', kind: 'velcro-strap', points: [{ x: 50, y: 100 }] },
+      ],
+      patternColors: {},
+    })
+
+    expect(store().bagType).toBe('top-tube')
+    expect(store().velcroWidthMm).toBe(38)
+    expect(store().features.map((feature) => feature.kind).sort()).toEqual([
+      'perimeter-zipper',
+      'velcro-strap',
+    ])
+    const perimeter = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper',
+    )!
+    expect(perimeter.points).toHaveLength(2)
+  })
+
+  it('loads older projects as frame bags', () => {
+    store().hydrate({
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 0, y: 100 },
+      ],
+      features: [],
+    })
+    expect(store().bagType).toBe('frame')
+  })
+})
+
+describe('top tube zipper garage', () => {
+  beforeEach(reset)
+
+  function seedWithZipper() {
+    store().chooseBagType('top-tube')
+    store().addVertex({ x: 0, y: 0 })
+    store().addVertex({ x: 100, y: 0 })
+    store().addVertex({ x: 100, y: 100 })
+    store().addVertex({ x: 0, y: 100 })
+    store().addZipper()
+  }
+
+  it('places a 40 mm garage at the chosen end of the zipper', () => {
+    seedWithZipper()
+    const zipper = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper',
+    )!
+    store().startFeature('perimeter-zipper-garage')
+    store().addFeaturePoint(zipper.points[1], { garageEnd: 'end' })
+
+    const garage = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper-garage',
+    )!
+    expect(garage.garageEnd).toBe('end')
+    expect(garage.garageLengthMm).toBe(40)
+    expect(garage.points).toEqual([zipper.points[1]])
+  })
+
+  it('changes the garage length and end', () => {
+    seedWithZipper()
+    const zipper = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper',
+    )!
+    store().startFeature('perimeter-zipper-garage')
+    store().addFeaturePoint(zipper.points[1], { garageEnd: 'end' })
+    const garage = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper-garage',
+    )!
+
+    store().setGarageLength(garage.id, 55)
+    store().setGarageEnd(garage.id, 'start')
+
+    const updated = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper-garage',
+    )!
+    expect(updated.garageLengthMm).toBe(55)
+    expect(updated.garageEnd).toBe('start')
+    expect(updated.points).toEqual([zipper.points[0]])
+  })
+
+  it('requires the perimeter zipper before placing the garage', () => {
+    store().chooseBagType('top-tube')
+    store().startFeature('perimeter-zipper-garage')
+    expect(store().pendingFeature).toBeNull()
+  })
+})
+
+describe('top tube zipper pull tab', () => {
+  beforeEach(reset)
+
+  function seedWithZipper() {
+    store().chooseBagType('top-tube')
+    store().addVertex({ x: 0, y: 0 })
+    store().addVertex({ x: 100, y: 0 })
+    store().addVertex({ x: 100, y: 100 })
+    store().addVertex({ x: 0, y: 100 })
+    store().addZipper()
+  }
+
+  it('adds a 20 mm pull tab opposite the garage', () => {
+    seedWithZipper()
+    const zipper = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper',
+    )!
+    store().startFeature('perimeter-zipper-garage')
+    store().addFeaturePoint(zipper.points[0], { garageEnd: 'start' })
+
+    store().addZipperPull()
+    const pull = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper-pull',
+    )!
+    expect(pull.widthMm).toBe(20)
+    expect(pull.pullEnd).toBe('end')
+    expect(pull.points).toEqual([zipper.points[1]])
+  })
+
+  it('defaults to the start end without a garage and can switch', () => {
+    seedWithZipper()
+    store().addZipperPull()
+    let pull = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper-pull',
+    )!
+    expect(pull.pullEnd).toBe('start')
+
+    store().setPullEnd(pull.id, 'end')
+    pull = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper-pull',
+    )!
+    expect(pull.pullEnd).toBe('end')
+  })
+
+  it('changes the pull tab webbing width', () => {
+    seedWithZipper()
+    store().addZipperPull()
+    const pull = store().features.find(
+      (feature) => feature.kind === 'perimeter-zipper-pull',
+    )!
+    store().setFeatureWidth(pull.id, 25)
+    expect(
+      store().features.find((feature) => feature.id === pull.id)?.widthMm,
+    ).toBe(25)
   })
 })
