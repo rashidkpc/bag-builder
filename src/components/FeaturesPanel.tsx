@@ -797,14 +797,6 @@ export function FeaturesPanel() {
         <>
           <BodyEditorGuide />
           <DimensionsFields />
-          {volumeLiters != null && (
-            <div className="calculations">
-              <div className="stat-row">
-                <span>Volume</span>
-                <strong>{fmtVolume(volumeLiters)}</strong>
-              </div>
-            </div>
-          )}
           <BodyEdgeTable polygon={polygon} mmPerPx={mmPerPx} />
           {bodyReady && (
             <div className="editor-actions">

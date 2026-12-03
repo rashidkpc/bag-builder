@@ -32,6 +32,8 @@ describe('DimensionsFields', () => {
     expect(screen.getByText('575 mm')).toBeTruthy()
     expect(screen.getByText(/5\.750 mm\/px/)).toBeTruthy()
     expect(screen.getByLabelText('Thickness (mm)')).toBeTruthy()
+    // 100 px right triangle at 5.75 mm/px and 50 mm deep.
+    expect(screen.getByText('8.27 L')).toBeTruthy()
   })
 
   it('updates the bag thickness', () => {

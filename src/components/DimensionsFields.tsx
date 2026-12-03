@@ -1,6 +1,7 @@
 import { useProjectStore } from '../store/project'
 import { useUnitStore } from '../store/units'
 import { bagTypeDefinition } from '../bagTypes'
+import { area, scaleToMm } from '../geometry/polygon'
 import {
   mmPerPxFromReferenceLine,
   referenceLineComplete,
@@ -12,6 +13,7 @@ import {
   parseInputLength,
   unitLabel,
 } from '../lib/units'
+import { fmtVolume } from '../lib/format'
 
 /**
  * Bag depth controls, embedded in the bag body editor. The reference line sets
@@ -31,6 +33,10 @@ export function DimensionsFields() {
   const hasPoly = polygon.length >= 3
   const referenceReady = referenceLineComplete(referenceLine)
   const mmPerPx = mmPerPxFromReferenceLine(referenceLine)
+  const volumeLiters =
+    mmPerPx != null && thicknessMm > 0
+      ? (area(scaleToMm(polygon, mmPerPx)) * thicknessMm) / 1_000_000
+      : null
 
   if (!hasPoly || !referenceReady || !referenceLine) return null
 
@@ -72,6 +78,15 @@ export function DimensionsFields() {
         Finished {isTopTube ? 'width' : 'depth'} of the bag, measured across the
         bike.
       </p>
+
+      {volumeLiters != null && (
+        <div className="calculations">
+          <div className="stat-row">
+            <span>Volume</span>
+            <strong>{fmtVolume(volumeLiters)}</strong>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
