@@ -6,15 +6,12 @@ import {
   FEATURE_POINTS,
   PULL_TAB_WIDTH_MM,
   TOP_TUBE_ZIPPER_GARAGE_MM,
-  measurementsMatch,
   referenceLineComplete,
   referenceLineFromCalibration,
-  referenceLinePx,
 } from '../model'
 import type {
   BagFeature,
   BagType,
-  ConfirmedMeasurements,
   FeatureKind,
   ImageInfo,
   ReferenceLine,
@@ -223,8 +220,6 @@ interface ProjectStore {
   velcroWidthMm: number
   mirrorSplitsToFarSide: boolean
   patternColors: Record<string, string>
-  /** Measurement values the user has explicitly confirmed, if any. */
-  confirmedMeasurements: ConfirmedMeasurements | null
   /** Document snapshots for undo, oldest first. */
   past: ProjectSnapshot[]
   /** Document snapshots for redo, next first. */
@@ -253,10 +248,6 @@ interface ProjectStore {
   /** Move from a completed reference line into the required body outline. */
   continueToBody: () => void
   setThickness: (mm: number) => void
-  /** Confirm the reference line and bag thickness. */
-  confirmMeasurements: () => void
-  /** Reopen the measurement fields after a confirmation. */
-  unconfirmMeasurements: () => void
   setVelcroWidth: (mm: number) => void
   /** Mirror outline-to-outline split seams onto the far-side panel. */
   setMirrorSplitsToFarSide: (value: boolean) => void
@@ -351,7 +342,6 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   velcroWidthMm: DEFAULT_VELCRO_WIDTH_MM,
   mirrorSplitsToFarSide: false,
   patternColors: {},
-  confirmedMeasurements: null,
   past: [],
   future: [],
 
@@ -372,8 +362,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       velcroWidthMm: bagTypeDefinition(bagType).defaultVelcroWidthMm,
       mirrorSplitsToFarSide: false,
       patternColors: {},
-      confirmedMeasurements: null,
-    })
+        })
   },
 
   setImage: (image) => {
@@ -393,8 +382,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       velcroWidthMm: bagTypeDefinition(s.bagType).defaultVelcroWidthMm,
       mirrorSplitsToFarSide: false,
       patternColors: {},
-      confirmedMeasurements: null,
-    }))
+        }))
   },
 
   addVertex: (p) =>
@@ -423,7 +411,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   setPolygon: (polygon) =>
     set((s) => {
       if (samePolygon(s.polygon, polygon)) return {}
-      return { ...nextHistory(s), polygon, confirmedMeasurements: null }
+      return { ...nextHistory(s), polygon }
     }),
 
   removeVertex: (i) =>
@@ -446,8 +434,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
             ? { kind: 'body' }
             : { kind: 'reference' }
           : null,
-        confirmedMeasurements: null,
-      }
+            }
     }),
 
   setReferenceLine: (referenceLine, coalesceKey = 'reference-line') =>
@@ -457,8 +444,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         ...nextHistory(s, coalesceKey),
         referenceLine,
         pendingReferencePoint: null,
-        confirmedMeasurements: null,
-      }
+            }
     }),
 
   setReferenceLength: (lengthMm) =>
@@ -469,8 +455,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       return {
         ...nextHistory(s, 'reference-length'),
         referenceLine: { ...s.referenceLine, lengthMm: length },
-        confirmedMeasurements: null,
-      }
+            }
     }),
 
   startEditReference: () =>
@@ -503,31 +488,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   setThickness: (thicknessMm) =>
     set((s) => {
       if (!Number.isFinite(thicknessMm) || s.thicknessMm === thicknessMm) return {}
-      return { ...nextHistory(s, 'thickness'), thicknessMm, confirmedMeasurements: null }
+      return { ...nextHistory(s, 'thickness'), thicknessMm }
     }),
-
-  confirmMeasurements: () =>
-    set((s) => {
-      if (
-        !referenceLineComplete(s.referenceLine) ||
-        !(s.thicknessMm > 0) ||
-        measurementsMatch(s.confirmedMeasurements, s.referenceLine, s.thicknessMm)
-      ) {
-        return {}
-      }
-      return {
-        confirmedMeasurements: {
-          referenceLengthMm: s.referenceLine!.lengthMm,
-          referenceLengthPx: referenceLinePx(s.referenceLine!),
-          thicknessMm: s.thicknessMm,
-        },
-      }
-    }),
-
-  unconfirmMeasurements: () =>
-    set((s) =>
-      s.confirmedMeasurements == null ? {} : { confirmedMeasurements: null },
-    ),
 
   setVelcroWidth: (velcroWidthMm) =>
     set((s) => {
@@ -574,9 +536,6 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set((s) => {
       if (s.past.length === 0) return {}
       const previous = s.past[s.past.length - 1]
-      const keepMeasurements =
-        sameReferenceLine(s.referenceLine, previous.referenceLine) &&
-        s.thicknessMm === previous.thicknessMm
       return {
         ...snapshotOf(previous),
         past: s.past.slice(0, -1),
@@ -584,7 +543,6 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         pendingFeature: null,
         pendingPreviewPoint: null,
         editingTarget: preserveTarget(s.editingTarget, previous.features),
-        confirmedMeasurements: keepMeasurements ? s.confirmedMeasurements : null,
       }
     })
   },
@@ -594,9 +552,6 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set((s) => {
       if (s.future.length === 0) return {}
       const next = s.future[0]
-      const keepMeasurements =
-        sameReferenceLine(s.referenceLine, next.referenceLine) &&
-        s.thicknessMm === next.thicknessMm
       return {
         ...snapshotOf(next),
         past: pushPast(s.past, snapshotOf(s)),
@@ -604,7 +559,6 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         pendingFeature: null,
         pendingPreviewPoint: null,
         editingTarget: preserveTarget(s.editingTarget, next.features),
-        confirmedMeasurements: keepMeasurements ? s.confirmedMeasurements : null,
       }
     })
   },
@@ -1101,13 +1055,6 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
             ? referenceLineFromCalibration(polygon, data.calibration)
             : s.referenceLine
       const thicknessMm = data.thicknessMm ?? s.thicknessMm
-      const confirmed = data.confirmedMeasurements ?? null
-      const confirmedMeasurements =
-        referenceLineComplete(referenceLine) &&
-        thicknessMm > 0 &&
-        measurementsMatch(confirmed, referenceLine, thicknessMm)
-          ? confirmed
-          : null
       const editingTarget: EditTarget | null = !image
         ? null
         : !referenceLineComplete(referenceLine)
@@ -1142,7 +1089,6 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         referenceLine,
         pendingReferencePoint: null,
         thicknessMm,
-        confirmedMeasurements,
         features,
         velcroWidthMm:
           data.velcroWidthMm ??
@@ -1175,8 +1121,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       velcroWidthMm: DEFAULT_VELCRO_WIDTH_MM,
       mirrorSplitsToFarSide: false,
       patternColors: {},
-      confirmedMeasurements: null,
-      past: [],
+          past: [],
       future: [],
     })
   },

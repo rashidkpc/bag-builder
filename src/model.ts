@@ -52,28 +52,6 @@ export function referenceLineFromCalibration(
   return { a: { ...a }, b: { ...b }, lengthMm: calibration.lengthMm }
 }
 
-/** The measurement values the user has explicitly confirmed. */
-export interface ConfirmedMeasurements {
-  referenceLengthMm: number
-  /** Pixel length at confirmation time, so moving an endpoint invalidates it. */
-  referenceLengthPx: number
-  thicknessMm: number
-}
-
-export function measurementsMatch(
-  confirmed: ConfirmedMeasurements | null,
-  referenceLine: ReferenceLine | null,
-  thicknessMm: number,
-): boolean {
-  if (confirmed == null || referenceLine == null) return false
-  return (
-    Math.abs(confirmed.referenceLengthMm - referenceLine.lengthMm) < 1e-6 &&
-    Math.abs(confirmed.referenceLengthPx - referenceLinePx(referenceLine)) <
-      1e-6 &&
-    Math.abs(confirmed.thicknessMm - thicknessMm) < 1e-6
-  )
-}
-
 export interface ImageInfo {
   src: string
   width: number
@@ -217,6 +195,4 @@ export interface StoredProject {
   mirrorSplitsToFarSide: boolean
   /** Pattern-preview colours by item key (panel, upper, zipper, feature id). */
   patternColors: Record<string, string>
-  /** Measurements the user has explicitly confirmed. */
-  confirmedMeasurements?: ConfirmedMeasurements | null
 }

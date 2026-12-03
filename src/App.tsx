@@ -3,7 +3,7 @@ import { useProjectStore } from './store/project'
 import { useUnitStore } from './store/units'
 import { FEATURE_LABELS } from './featureLabels'
 import { bagTypeDefinition } from './bagTypes'
-import { measurementsMatch, referenceLineComplete } from './model'
+import { referenceLineComplete } from './model'
 import type { BagType, FeatureKind } from './model'
 import { clearStorage, loadImage, loadProject, saveImage, saveProject } from './lib/persist'
 import { loadImageFile } from './lib/image'
@@ -50,7 +50,6 @@ export default function App() {
   const polygon = useProjectStore((s) => s.polygon)
   const referenceLine = useProjectStore((s) => s.referenceLine)
   const thicknessMm = useProjectStore((s) => s.thicknessMm)
-  const confirmedMeasurements = useProjectStore((s) => s.confirmedMeasurements)
   const features = useProjectStore((s) => s.features)
   const units = useUnitStore((s) => s.units)
   const setUnits = useUnitStore((s) => s.setUnits)
@@ -113,7 +112,6 @@ export default function App() {
           velcroWidthMm: project?.velcroWidthMm,
           mirrorSplitsToFarSide: project?.mirrorSplitsToFarSide,
           patternColors: project?.patternColors,
-          confirmedMeasurements: project?.confirmedMeasurements,
           image: img,
         })
       }
@@ -173,8 +171,7 @@ export default function App() {
         state.features !== prev.features ||
         state.velcroWidthMm !== prev.velcroWidthMm ||
         state.mirrorSplitsToFarSide !== prev.mirrorSplitsToFarSide ||
-        state.patternColors !== prev.patternColors ||
-        state.confirmedMeasurements !== prev.confirmedMeasurements
+        state.patternColors !== prev.patternColors
       ) {
         if (timer) window.clearTimeout(timer)
         timer = window.setTimeout(() => {
@@ -189,7 +186,6 @@ export default function App() {
             velcroWidthMm: s.velcroWidthMm,
             mirrorSplitsToFarSide: s.mirrorSplitsToFarSide,
             patternColors: s.patternColors,
-            confirmedMeasurements: s.confirmedMeasurements,
           })
         }, 300)
       }
@@ -294,7 +290,6 @@ export default function App() {
         velcroWidthMm: example.velcroWidthMm,
         mirrorSplitsToFarSide: example.mirrorSplitsToFarSide,
         patternColors: example.patternColors,
-        confirmedMeasurements: example.confirmedMeasurements,
         image: img,
       })
       backToBag()
@@ -309,11 +304,6 @@ export default function App() {
     return <div className="boot">Loading…</div>
   }
 
-  const measurementsConfirmed = measurementsMatch(
-    confirmedMeasurements,
-    referenceLine,
-    thicknessMm,
-  )
   const missingRequiredFeatures = bagTypeDef.requiredFeatureKinds.filter(
     (kind) => !requiredFeatureSatisfied(kind, features),
   )
@@ -327,7 +317,6 @@ export default function App() {
     polygon.length >= 3 &&
     referenceLineComplete(referenceLine) &&
     thicknessMm > 0 &&
-    measurementsConfirmed &&
     missingRequiredFeatures.length === 0
   const showSidebar = image != null || polygon.length > 0
   const chooseType = (type: BagType) => {

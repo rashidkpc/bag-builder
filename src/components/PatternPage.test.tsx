@@ -203,7 +203,6 @@ describe('PatternPage top tube pieces', () => {
       ],
       referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 50,
-      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 50 },
       features: [
         {
           id: 'zip',

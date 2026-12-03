@@ -20,28 +20,7 @@ describe('DimensionsFields', () => {
 
   afterEach(() => cleanup())
 
-  it('shows the reference line and clears the confirmation for a new photo', () => {
-    act(() => {
-      useProjectStore.getState().setImage({ src: 'a', width: 200, height: 200 })
-      useProjectStore.getState().setReferenceLine(referenceLine)
-      seedBody()
-      useProjectStore.getState().confirmMeasurements()
-    })
-
-    render(<DimensionsFields />)
-    expect(screen.getByText(/Reference line 575 mm/)).toBeTruthy()
-    expect(screen.getByText(/50 mm deep/)).toBeTruthy()
-
-    act(() => {
-      useProjectStore.getState().setImage({ src: 'b', width: 200, height: 200 })
-      seedBody()
-    })
-
-    // A new photo has no reference line, so there is nothing to confirm.
-    expect(screen.queryByText(/Reference line 575 mm/)).toBeNull()
-  })
-
-  it('collapses after confirming and expands again on Change', () => {
+  it('shows the reference line and editable thickness', () => {
     act(() => {
       useProjectStore.getState().setImage({ src: 'a', width: 200, height: 200 })
       useProjectStore.getState().setReferenceLine(referenceLine)
@@ -49,44 +28,27 @@ describe('DimensionsFields', () => {
     })
 
     render(<DimensionsFields />)
-
-    const confirm = screen.getByRole('button', {
-      name: /Confirm measurements/i,
-    }) as HTMLButtonElement
-    expect(confirm.disabled).toBe(false)
-    fireEvent.click(confirm)
-
-    expect(screen.queryByLabelText('Thickness (mm)')).toBeNull()
-    expect(screen.getByText(/Reference line 575 mm · 50 mm deep/)).toBeTruthy()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    expect(screen.getByText(/Reference line/)).toBeTruthy()
+    expect(screen.getByText('575 mm')).toBeTruthy()
+    expect(screen.getByText(/5\.750 mm\/px/)).toBeTruthy()
     expect(screen.getByLabelText('Thickness (mm)')).toBeTruthy()
   })
 
-  it('invalidates the confirmation when the reference line moves', () => {
+  it('updates the bag thickness', () => {
     act(() => {
       useProjectStore.getState().setImage({ src: 'a', width: 200, height: 200 })
       useProjectStore.getState().setReferenceLine(referenceLine)
       seedBody()
-      useProjectStore.getState().confirmMeasurements()
     })
 
     render(<DimensionsFields />)
-    expect(screen.getByText(/Reference line 575 mm/)).toBeTruthy()
-
-    act(() => {
-      useProjectStore.getState().setReferenceLine({
-        a: { x: 0, y: 0 },
-        b: { x: 80, y: 0 },
-        lengthMm: 575,
-      })
+    fireEvent.change(screen.getByLabelText('Thickness (mm)'), {
+      target: { value: '40' },
     })
-
-    expect(screen.queryByText(/Reference line 575 mm · 50 mm deep/)).toBeNull()
-    expect(screen.getByLabelText('Thickness (mm)')).toBeTruthy()
+    expect(useProjectStore.getState().thicknessMm).toBe(40)
   })
 
-  it('disables confirmation until a reference line exists', () => {
+  it('stays hidden without a reference line', () => {
     act(() => {
       useProjectStore.getState().setImage({ src: 'a', width: 200, height: 200 })
       seedBody()

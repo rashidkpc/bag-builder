@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  measurementsMatch,
   mmPerPxFromReferenceLine,
   referenceLineComplete,
   referenceLineFromCalibration,
@@ -28,23 +27,6 @@ describe('reference line scale', () => {
         lengthMm: 500,
       }),
     ).toBe(false)
-  })
-
-  it('requires both the measured length and endpoints to stay unchanged', () => {
-    const confirmed = {
-      referenceLengthMm: 500,
-      referenceLengthPx: 100,
-      thicknessMm: 50,
-    }
-    expect(measurementsMatch(confirmed, line, 50)).toBe(true)
-    expect(
-      measurementsMatch(
-        confirmed,
-        { ...line, b: { x: 80, y: 0 } },
-        50,
-      ),
-    ).toBe(false)
-    expect(measurementsMatch(confirmed, line, 40)).toBe(false)
   })
 
   it('migrates an old edge calibration to a line on that edge', () => {

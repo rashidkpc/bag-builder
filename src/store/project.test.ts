@@ -739,18 +739,18 @@ describe('reference line', () => {
     expect(store().polygon).toHaveLength(0)
   })
 
-  it('invalidates confirmed measurements when the line moves', () => {
+  it('keeps the bag thickness editable without a confirmation step', () => {
     store().setImage({ src: 'x', width: 10, height: 10 })
     store().setReferenceLine(completeReference)
-    store().confirmMeasurements()
-    expect(store().confirmedMeasurements).not.toBeNull()
+    store().setThickness(40)
+    expect(store().thicknessMm).toBe(40)
 
     store().setReferenceLine({
       a: { x: 0, y: 0 },
       b: { x: 8, y: 0 },
       lengthMm: 500,
     })
-    expect(store().confirmedMeasurements).toBeNull()
+    expect(store().thicknessMm).toBe(40)
   })
 
   it('migrates an old calibrated project to a reference line', () => {

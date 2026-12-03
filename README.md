@@ -37,13 +37,12 @@ The sidebar panel opens as the **Reference line** editor after a photo is upload
 and measure the line, then continue to the **Bag body** editor. The guided trace,
 measurement and Done steps live inside the body editor, so there is no separate onboarding
 section. Outline points can only be added, inserted, moved or deleted while the editor is
-open. Once there are enough points, set the bag thickness in the **Dimensions** section and
-click **Confirm measurements**. The section collapses to a summary and the editor's
-**Done** button becomes available. Done stays disabled until the measurements are
-confirmed. The body editor also lists each segment's length in mm plus its absolute angle
-and its signed turn from the previous line. After Done, the panel switches to the hardware
-controls. The **Reference line** and **Bag body** appear in the feature list; use their
-pencil buttons to reopen either editor. The reference line cannot be removed.
+open. Once there are enough points, set the bag thickness in the **Dimensions** section.
+The editor's **Done** button is available as soon as the outline is ready. The body editor
+also lists each segment's length in mm plus its absolute angle and its signed turn from the
+previous line. After Done, the panel switches to the hardware controls. The **Reference
+line** and **Bag body** appear in the feature list; use their pencil buttons to reopen
+either editor. The reference line cannot be removed.
 
 Additional **features** can be added from the hardware controls. A frame bag needs a
 **zipper** and a **hydration port**; velcro and lace-on tabs are its attachment
@@ -80,7 +79,7 @@ mechanisms, and the pattern screen warns when neither is present:
   stay open during strip construction and are joined while sewing the zipper-side seam.
 
 The zipper, velcro, lace-on and hydration port use real dimensions, so they need the
-reference line measured and the measurements confirmed first. Features are drawn on the bag
+reference line measured and the bag thickness set first. Features are drawn on the bag
 preview in the photo and are saved with the project.
 
 The sidebar panel switches between the **Bag body** editor and the hardware controls. When
@@ -273,10 +272,8 @@ there is no backend.
    measurable distance and enter its real length. The line is independent of the bag body
    and only appears while you are editing it. Drag either endpoint or the whole line to
    adjust it; moving it changes the photo scale. Click **Continue to bag body**.
-3. **Trace and size the body.** Place at least three outline points. Once there are enough
-   points, set the bag thickness (depth across the bike) in the **Dimensions** section and
-   click **Confirm measurements**. The section collapses to a summary and the editor's
-   **Done** button becomes available; Done stays disabled until then. Click empty space to
+3. **Trace and size the body.** Place at least three outline points and set the bag
+   thickness (depth across the bike) in the **Dimensions** section. Click empty space to
    add a point; click an existing line to insert a point *into that line*. Drag a point to
    move it, right-click to delete. Points can only be added while the body editor is open;
    reopen it with the Bag body pencil. The reference line can be reopened from its own

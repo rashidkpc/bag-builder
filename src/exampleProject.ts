@@ -1,5 +1,4 @@
 import type { StoredProject } from './model'
-import { referenceLinePx } from './model'
 import type { Pt } from './geometry/types'
 
 /**
@@ -33,20 +32,6 @@ export function scaleExampleProject(
           b: scalePoint(project.referenceLine.b),
         }
       : project.referenceLine,
-    confirmedMeasurements: project.confirmedMeasurements
-      ? {
-          ...project.confirmedMeasurements,
-          referenceLengthPx: referenceLinePx(
-            project.referenceLine
-              ? {
-                  ...project.referenceLine,
-                  a: scalePoint(project.referenceLine.a),
-                  b: scalePoint(project.referenceLine.b),
-                }
-              : null,
-          ),
-        }
-      : project.confirmedMeasurements,
     features: project.features.map((feature) => ({
       ...feature,
       points: feature.points.map(scalePoint),
@@ -120,10 +105,5 @@ export const EXAMPLE_PROJECT: StoredProject = {
     'feature-mx3hzofw-3v6m1s1g': '#000000',
     'feature-mx3i02qj-uh1tfy6z': '#000000',
     'feature-mx3hzw05-yd4z17oe': '#000000',
-  },
-  confirmedMeasurements: {
-    referenceLengthMm: 575,
-    referenceLengthPx: 837.9953193023837,
-    thicknessMm: 40,
   },
 }

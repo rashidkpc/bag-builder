@@ -34,7 +34,6 @@ import {
   SEAM_ALLOWANCE_MM,
   TOP_TUBE_ZIPPER_GARAGE_MM,
   VELCRO_STRAP_HEIGHT_MM,
-  measurementsMatch,
   mmPerPxFromReferenceLine,
   referenceLineComplete,
 } from '../model'
@@ -132,7 +131,6 @@ export function FeaturesPanel() {
   const velcroWidthMm = useProjectStore((s) => s.velcroWidthMm)
   const patternColors = useProjectStore((s) => s.patternColors)
   const thicknessMm = useProjectStore((s) => s.thicknessMm)
-  const confirmedMeasurements = useProjectStore((s) => s.confirmedMeasurements)
   const startFeature = useProjectStore((s) => s.startFeature)
   const cancelFeature = useProjectStore((s) => s.cancelFeature)
   const removeFeature = useProjectStore((s) => s.removeFeature)
@@ -156,18 +154,13 @@ export function FeaturesPanel() {
 
   const referenceReady = referenceLineComplete(referenceLine)
   const bodyReady = referenceReady && polygon.length >= 3
-  const measurementsConfirmed = measurementsMatch(
-    confirmedMeasurements,
-    referenceLine,
-    thicknessMm,
-  )
-  const canPlaceSized = bodyReady && measurementsConfirmed
+  const canPlaceSized = bodyReady && thicknessMm > 0
   const sizedDisabledTitle = !referenceReady
     ? 'Draw and measure the reference line first'
     : !bodyReady
       ? 'Finish the body first'
-      : !measurementsConfirmed
-        ? 'Confirm the measurements first'
+      : !(thicknessMm > 0)
+        ? 'Set the bag thickness first'
         : undefined
   const mmPerPx = referenceReady
     ? mmPerPxFromReferenceLine(referenceLine)
@@ -819,8 +812,6 @@ export function FeaturesPanel() {
                 type="button"
                 className="btn primary"
                 onClick={stopEdit}
-                disabled={!measurementsConfirmed}
-                title={!measurementsConfirmed ? 'Confirm the measurements first' : undefined}
               >
                 Done
               </button>
@@ -879,13 +870,11 @@ export function FeaturesPanel() {
         </>
       ) : (
         <>
-          {!referenceReady || !bodyReady || !measurementsConfirmed ? (
+          {!referenceReady || !bodyReady ? (
             <p className="hint">
               {!referenceReady
                 ? 'Draw and measure the reference line before outlining the bag body.'
-                : !bodyReady
-                  ? 'Add at least three outline points in the Bag body editor before adding hardware.'
-                  : `Confirm the bag ${isTopTube ? 'width' : 'thickness'} in the Bag body editor before adding sized hardware.`}
+                : 'Add at least three outline points in the Bag body editor before adding hardware.'}
             </p>
           ) : (
             <>

@@ -105,7 +105,7 @@ describe('App', () => {
     expect(state.image?.height).toBe(1535)
   })
 
-  it('enables Get the Pattern only after the measurements are confirmed', async () => {
+  it('enables Get the Pattern once the reference line is measured', async () => {
     useProjectStore.setState({
       image: null,
       polygon: [
@@ -146,11 +146,6 @@ describe('App', () => {
     act(() => {
       useProjectStore.getState().setReferenceLine({ a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 })
     })
-    expect(patternButton().disabled).toBe(true)
-
-    act(() => {
-      useProjectStore.getState().confirmMeasurements()
-    })
 
     expect(patternButton().disabled).toBe(false)
   })
@@ -166,7 +161,6 @@ describe('App', () => {
       ],
       referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 30,
-      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 30 },
       features: [],
     })
 
@@ -225,7 +219,6 @@ describe('App', () => {
       ],
       referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 30,
-      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 30 },
       editingTarget: { kind: 'body' },
     })
 
@@ -251,7 +244,6 @@ describe('App', () => {
       ],
       referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 50,
-      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 50 },
       features: [
         {
           id: 'zip',
@@ -298,7 +290,6 @@ describe('App', () => {
       ],
       referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 30,
-      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 30 },
       features: [
         {
           id: 'zip',
@@ -350,7 +341,6 @@ describe('App', () => {
       ],
       referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 30,
-      confirmedMeasurements: { referenceLengthMm: 500, referenceLengthPx: 100, thicknessMm: 30 },
       features: [
         {
           id: 'zip',
@@ -398,7 +388,6 @@ describe('App', () => {
       ],
       referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
       thicknessMm: 50,
-      confirmedMeasurements: null,
       editingTarget: { kind: 'reference' },
       features: [
         {
