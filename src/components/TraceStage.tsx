@@ -2112,38 +2112,41 @@ export function TraceStage({
                     <circle
                       cx={point.x}
                       cy={point.y}
-                      r={simulate ? 10 * inv : 14 * inv}
+                      r={simulate ? 7 * inv : 9 * inv}
                       fill={simulate ? HYDRATION_PORT_COLOR : 'none'}
-                      fillOpacity={simulate ? 0.9 : 0}
+                      fillOpacity={simulate ? 0.75 : 0}
                       stroke="#ffffff"
-                      strokeWidth={simulate ? 2.5 * inv : 6 * inv}
-                      opacity={0.95}
+                      strokeWidth={simulate ? 2 * inv : 4 * inv}
+                      opacity={simulate ? 0.8 : 0.55}
                     />
                     <circle
                       cx={point.x}
                       cy={point.y}
-                      r={simulate ? 7 * inv : 12 * inv}
+                      r={simulate ? 5 * inv : 7.5 * inv}
                       fill={
                         simulate
                           ? HYDRATION_PORT_COLOR
-                          : withAlpha(HYDRATION_PORT_COLOR, 0.2)
+                          : withAlpha(HYDRATION_PORT_COLOR, 0.12)
                       }
+                      fillOpacity={simulate ? 0.85 : 1}
                       stroke={HYDRATION_PORT_COLOR}
-                      strokeWidth={2.5 * inv}
+                      strokeWidth={2 * inv}
+                      opacity={0.8}
                     />
                     <circle
                       cx={point.x}
                       cy={point.y}
-                      r={3.5 * inv}
+                      r={2.5 * inv}
                       fill={simulate ? '#0f172a' : '#ffffff'}
-                      fillOpacity={simulate ? 0.9 : 1}
+                      fillOpacity={simulate ? 0.85 : 1}
                       stroke={HYDRATION_PORT_COLOR}
-                      strokeWidth={1.5 * inv}
+                      strokeWidth={1.2 * inv}
+                      opacity={0.85}
                     />
                     {!simulate && (
                       <text
                         x={point.x}
-                        y={point.y + 25 * inv}
+                        y={point.y + 18 * inv}
                         fontSize={LABEL_FONT_PX * inv}
                         fontWeight={700}
                         textAnchor="middle"
@@ -2152,6 +2155,7 @@ export function TraceStage({
                         stroke="#ffffff"
                         strokeWidth={LABEL_HALO_PX * inv}
                         paintOrder="stroke"
+                        opacity={0.8}
                       >
                         PORT
                       </text>
@@ -2310,28 +2314,30 @@ export function TraceStage({
                 <circle
                   cx={hydrationPreview.x}
                   cy={hydrationPreview.y}
-                  r={14 * inv}
+                  r={9 * inv}
                   fill="none"
                   stroke="#ffffff"
-                  strokeWidth={6 * inv}
-                  opacity={0.95}
+                  strokeWidth={4 * inv}
+                  opacity={0.55}
                 />
                 <circle
                   cx={hydrationPreview.x}
                   cy={hydrationPreview.y}
-                  r={12 * inv}
-                  fill={withAlpha(HYDRATION_PORT_COLOR, 0.2)}
+                  r={7.5 * inv}
+                  fill={withAlpha(HYDRATION_PORT_COLOR, 0.12)}
                   stroke={HYDRATION_PORT_COLOR}
-                  strokeWidth={2.5 * inv}
-                  strokeDasharray={`${4 * inv} ${2.5 * inv}`}
+                  strokeWidth={2 * inv}
+                  strokeDasharray={`${3 * inv} ${2 * inv}`}
+                  opacity={0.8}
                 />
                 <circle
                   cx={hydrationPreview.x}
                   cy={hydrationPreview.y}
-                  r={3.5 * inv}
+                  r={2.5 * inv}
                   fill={HYDRATION_PORT_COLOR}
                   stroke="#ffffff"
-                  strokeWidth={1.5 * inv}
+                  strokeWidth={1.2 * inv}
+                  opacity={0.85}
                 />
               </g>
             )}
