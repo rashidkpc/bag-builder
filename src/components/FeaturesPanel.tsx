@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useProjectStore } from '../store/project'
 import { useUnits } from '../store/units'
 import { FEATURE_FLAGS } from '../featureFlags'
@@ -45,6 +46,7 @@ import {
   inputStep,
   parseInputLength,
   unitLabel,
+  type UnitSystem,
 } from '../lib/units'
 import {
   DEFAULT_COLORS,
@@ -114,6 +116,75 @@ function FeatureLineTable({
         </tbody>
       </table>
     </div>
+  )
+}
+
+const ZIPPER_WIDTH_PRESETS = [
+  { id: '#5/#8', label: '#5 / #8', widthMm: 33 },
+  { id: '#10', label: '#10', widthMm: 38 },
+] as const
+
+function zipperWidthPreset(widthMm: number): string {
+  return (
+    ZIPPER_WIDTH_PRESETS.find(
+      (preset) => Math.abs(preset.widthMm - widthMm) < 0.05,
+    )?.id ?? 'custom'
+  )
+}
+
+function ZipperWidthField({
+  widthMm,
+  units,
+  onChange,
+}: {
+  widthMm: number
+  units: UnitSystem
+  onChange: (widthMm: number) => void
+}) {
+  const [selection, setSelection] = useState(() => zipperWidthPreset(widthMm))
+
+  useEffect(() => {
+    setSelection(zipperWidthPreset(widthMm))
+  }, [widthMm])
+
+  return (
+    <>
+      <label className="field">
+        <span>Zipper size</span>
+        <select
+          value={selection}
+          onChange={(e) => {
+            const next = e.target.value
+            setSelection(next)
+            const preset = ZIPPER_WIDTH_PRESETS.find(
+              (item) => item.id === next,
+            )
+            if (preset) onChange(preset.widthMm)
+          }}
+        >
+          {ZIPPER_WIDTH_PRESETS.map((preset) => (
+            <option key={preset.id} value={preset.id}>
+              {preset.label} — {formatLength(preset.widthMm, units)}
+            </option>
+          ))}
+          <option value="custom">Custom width</option>
+        </select>
+      </label>
+      <p className="hint">
+        Standard tape widths: #5 and #8 are 33 mm, #10 is 38 mm. Choose a preset
+        or enter any custom width below.
+      </p>
+      <label className="field">
+        <span>Zipper tape width ({unitLabel(units)})</span>
+        <input
+          type="number"
+          min={units === 'metric' ? 1 : 1 / 16}
+          step={inputStep(units)}
+          value={inputLengthValue(widthMm, units)}
+          onChange={(e) => onChange(parseInputLength(e.target.value, units))}
+        />
+      </label>
+    </>
   )
 }
 
@@ -326,21 +397,11 @@ export function FeaturesPanel() {
           : null
       return (
         <>
-          <label className="field">
-            <span>Zipper tape width ({label})</span>
-            <input
-              type="number"
-              min={units === 'metric' ? 1 : 1 / 16}
-              step={inputStep(units)}
-              value={inputLengthValue(zipperWidthOf(feature), units)}
-              onChange={(e) =>
-                setZipperWidth(
-                  feature.id,
-                  parseInputLength(e.target.value, units),
-                )
-              }
-            />
-          </label>
+          <ZipperWidthField
+            widthMm={zipperWidthOf(feature)}
+            units={units}
+            onChange={(width) => setZipperWidth(feature.id, width)}
+          />
           <p className="readout">
             Visible width {formatLength(zipperVisibleWidthOf(feature), units)}
           </p>
@@ -415,18 +476,11 @@ export function FeaturesPanel() {
             : null
       return (
         <>
-          <label className="field">
-            <span>Zipper tape width ({label})</span>
-            <input
-              type="number"
-              min={units === 'metric' ? 1 : 1 / 16}
-              step={inputStep(units)}
-              value={inputLengthValue(zipperWidthOf(feature), units)}
-              onChange={(e) =>
-                setZipperWidth(feature.id, parseInputLength(e.target.value, units))
-              }
-            />
-          </label>
+          <ZipperWidthField
+            widthMm={zipperWidthOf(feature)}
+            units={units}
+            onChange={(width) => setZipperWidth(feature.id, width)}
+          />
           <p className="readout">
             Visible width {formatLength(zipperVisibleWidthOf(feature), units)}
           </p>

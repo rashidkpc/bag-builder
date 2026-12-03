@@ -432,6 +432,24 @@ describe('FeaturesPanel top tube feature set', () => {
       useProjectStore.getState().features[0].widthMm,
     ).toBe(40)
   })
+
+  it('offers standard zipper widths and still allows a custom width', () => {
+    render(<FeaturesPanel />)
+    fireEvent.click(screen.getByRole('button', { name: '+ Zipper' }))
+
+    const size = screen.getByLabelText('Zipper size') as HTMLSelectElement
+    fireEvent.change(size, { target: { value: '#10' } })
+    expect(
+      useProjectStore.getState().features[0].widthMm,
+    ).toBe(38)
+
+    const tape = screen.getByLabelText('Zipper tape width (mm)')
+    fireEvent.change(tape, { target: { value: '36' } })
+    expect(
+      useProjectStore.getState().features[0].widthMm,
+    ).toBe(36)
+    expect(size.value).toBe('custom')
+  })
 })
 
 describe('FeaturesPanel top tube zipper garage', () => {
