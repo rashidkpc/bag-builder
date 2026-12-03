@@ -2106,29 +2106,99 @@ export function TraceStage({
               if (feature.kind === 'hydration-port') {
                 if (feature.points.length < 1) return null
                 const point = feature.points[0]
+                if (simulate) {
+                  const hit = nearestOnBoundary(polygon, point)
+                  const edgeA = hit ? polygon[hit.edge] : null
+                  const edgeB = hit
+                    ? polygon[(hit.edge + 1) % polygon.length]
+                    : null
+                  const edgeDx = edgeA && edgeB ? edgeB.x - edgeA.x : 1
+                  const edgeDy = edgeA && edgeB ? edgeB.y - edgeA.y : 0
+                  const edgeLen = Math.hypot(edgeDx, edgeDy) || 1
+                  const tangent = {
+                    x: edgeDx / edgeLen,
+                    y: edgeDy / edgeLen,
+                  }
+                  let normal = { x: -tangent.y, y: tangent.x }
+                  if (
+                    (point.x - c.x) * normal.x +
+                      (point.y - c.y) * normal.y <
+                    0
+                  ) {
+                    normal = { x: -normal.x, y: -normal.y }
+                  }
+                  const halfLength =
+                    mmPerPx != null ? 9 / mmPerPx : 12 * inv
+                  const depth = mmPerPx != null ? 5 / mmPerPx : 7 * inv
+                  const baseA = {
+                    x: point.x + tangent.x * halfLength,
+                    y: point.y + tangent.y * halfLength,
+                  }
+                  const baseB = {
+                    x: point.x - tangent.x * halfLength,
+                    y: point.y - tangent.y * halfLength,
+                  }
+                  const outerA = {
+                    x: baseA.x + normal.x * depth,
+                    y: baseA.y + normal.y * depth,
+                  }
+                  const outerB = {
+                    x: baseB.x + normal.x * depth,
+                    y: baseB.y + normal.y * depth,
+                  }
+                  const tabPath = roundedPath(
+                    [baseB, baseA, outerA, outerB],
+                    1.5 * inv,
+                  )
+                  return (
+                    <g key={feature.id} style={{ pointerEvents: 'none' }}>
+                      <title>Hydration port</title>
+                      <path
+                        d={tabPath}
+                        fill="rgba(0,0,0,0.28)"
+                        transform={`translate(0 ${1.5 * inv})`}
+                        filter="url(#soft-blur)"
+                      />
+                      <path
+                        d={tabPath}
+                        fill={HYDRATION_PORT_COLOR}
+                        stroke="#075985"
+                        strokeWidth={1.2 * inv}
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d={tabPath}
+                        fill="url(#canvas-weave)"
+                      />
+                      <line
+                        x1={baseA.x + normal.x * depth * 0.55}
+                        y1={baseA.y + normal.y * depth * 0.55}
+                        x2={baseB.x + normal.x * depth * 0.55}
+                        y2={baseB.y + normal.y * depth * 0.55}
+                        stroke="rgba(255,255,255,0.7)"
+                        strokeWidth={1.1 * inv}
+                        strokeLinecap="round"
+                      />
+                    </g>
+                  )
+                }
                 return (
                   <g key={feature.id} style={{ pointerEvents: 'none' }}>
                     <title>Hydration port</title>
                     <circle
                       cx={point.x}
                       cy={point.y}
-                      r={simulate ? 7 * inv : 9 * inv}
-                      fill={simulate ? HYDRATION_PORT_COLOR : 'none'}
-                      fillOpacity={simulate ? 0.75 : 0}
+                      r={9 * inv}
+                      fill="none"
                       stroke="#ffffff"
-                      strokeWidth={simulate ? 2 * inv : 4 * inv}
-                      opacity={simulate ? 0.8 : 0.55}
+                      strokeWidth={4 * inv}
+                      opacity={0.55}
                     />
                     <circle
                       cx={point.x}
                       cy={point.y}
-                      r={simulate ? 5 * inv : 7.5 * inv}
-                      fill={
-                        simulate
-                          ? HYDRATION_PORT_COLOR
-                          : withAlpha(HYDRATION_PORT_COLOR, 0.12)
-                      }
-                      fillOpacity={simulate ? 0.85 : 1}
+                      r={7.5 * inv}
+                      fill={withAlpha(HYDRATION_PORT_COLOR, 0.12)}
                       stroke={HYDRATION_PORT_COLOR}
                       strokeWidth={2 * inv}
                       opacity={0.8}
@@ -2137,29 +2207,26 @@ export function TraceStage({
                       cx={point.x}
                       cy={point.y}
                       r={2.5 * inv}
-                      fill={simulate ? '#0f172a' : '#ffffff'}
-                      fillOpacity={simulate ? 0.85 : 1}
+                      fill="#ffffff"
                       stroke={HYDRATION_PORT_COLOR}
                       strokeWidth={1.2 * inv}
                       opacity={0.85}
                     />
-                    {!simulate && (
-                      <text
-                        x={point.x}
-                        y={point.y + 18 * inv}
-                        fontSize={LABEL_FONT_PX * inv}
-                        fontWeight={700}
-                        textAnchor="middle"
-                        dominantBaseline="middle"
-                        fill={HYDRATION_PORT_COLOR}
-                        stroke="#ffffff"
-                        strokeWidth={LABEL_HALO_PX * inv}
-                        paintOrder="stroke"
-                        opacity={0.8}
-                      >
-                        PORT
-                      </text>
-                    )}
+                    <text
+                      x={point.x}
+                      y={point.y + 18 * inv}
+                      fontSize={LABEL_FONT_PX * inv}
+                      fontWeight={700}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fill={HYDRATION_PORT_COLOR}
+                      stroke="#ffffff"
+                      strokeWidth={LABEL_HALO_PX * inv}
+                      paintOrder="stroke"
+                      opacity={0.8}
+                    >
+                      PORT
+                    </text>
                   </g>
                 )
               }
