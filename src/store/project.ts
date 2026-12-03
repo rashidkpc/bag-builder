@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { FEATURE_FLAGS } from '../featureFlags'
 import { bagTypeDefinition, featureExistsForBag } from '../bagTypes'
 import {
+  DEFAULT_THICKNESS_MM,
   DEFAULT_VELCRO_WIDTH_MM,
   FEATURE_POINTS,
   PULL_TAB_WIDTH_MM,
@@ -17,6 +18,7 @@ import type {
   ReferenceLine,
   StoredProject,
 } from '../model'
+export { DEFAULT_THICKNESS_MM }
 import type { Pt } from '../geometry/types'
 import {
   defaultTopTubeZipperSpan,
@@ -30,7 +32,6 @@ import {
   ZIPPER_WIDTH_MM,
 } from '../geometry/zipper'
 
-export const DEFAULT_THICKNESS_MM = 50
 const HISTORY_LIMIT = 100
 /** Rapid edits to the same control coalesce into one undo step. */
 const COALESCE_MS = 900

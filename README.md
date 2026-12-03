@@ -156,6 +156,13 @@ overlap guides, page/tile labels and corner alignment marks. Print with page sca
 switched off and check the scale bar on each page before cutting. Solid lines are cut
 lines and dashed lines are seam lines.
 
+### Design backups
+
+The small **Export backup** and **Import backup** links at the bottom of the sidebar save
+and restore the full design as a JSON file, including the reference line, outline,
+features, colours, dimensions and the source photo. Use them to keep copies of a design or
+move it to another browser.
+
 ## Assembly tutorial
 
 Open **Assembly tutorial** in the top-right of the Pattern screen. The guide is built from

@@ -105,6 +105,24 @@ describe('App', () => {
     expect(state.image?.height).toBe(1535)
   })
 
+  it('offers design backup links at the bottom of the sidebar', async () => {
+    useProjectStore.setState({
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+      ],
+      referenceLine: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 500 },
+    })
+
+    render(<App />)
+
+    expect(
+      await screen.findByRole('button', { name: 'Export backup' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Import backup' })).toBeTruthy()
+  })
+
   it('enables Get the Pattern once the reference line is measured', async () => {
     useProjectStore.setState({
       image: null,

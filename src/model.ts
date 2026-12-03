@@ -89,6 +89,9 @@ export const FEATURE_POINTS: Record<FeatureKind, number> = {
 /** The perimeter strip overlaps itself by this much at a hydration port. */
 export const HYDRATION_PORT_OVERLAP_MM = 10
 
+/** Default bag depth/width when a project has no saved value. */
+export const DEFAULT_THICKNESS_MM = 50
+
 /** Standard seam allowance used for every sewn join: 10 mm (about 3/8 in). */
 export const SEAM_ALLOWANCE_MM = 10
 

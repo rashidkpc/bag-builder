@@ -5,7 +5,19 @@ import { FEATURE_LABELS } from './featureLabels'
 import { bagTypeDefinition } from './bagTypes'
 import { referenceLineComplete } from './model'
 import type { BagType, FeatureKind } from './model'
-import { clearStorage, loadImage, loadProject, saveImage, saveProject } from './lib/persist'
+import {
+  clearImage,
+  clearStorage,
+  loadImage,
+  loadProject,
+  saveImage,
+  saveProject,
+} from './lib/persist'
+import {
+  backupFileName,
+  createProjectBackup,
+  parseProjectBackup,
+} from './lib/backup'
 import { loadImageFile } from './lib/image'
 import {
   EXAMPLE_IMAGE_SIZE,
@@ -73,6 +85,7 @@ export default function App() {
   const bagTypeDef = bagTypeDefinition(activeBagType)
   const showIntro = bagType == null && image == null && polygon.length === 0
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const backupFileRef = useRef<HTMLInputElement | null>(null)
   const scrollPositions = useRef<Record<View, number>>({
     bag: 0,
     pattern: 0,
@@ -300,6 +313,61 @@ export default function App() {
     }
   }
 
+  const handleExportBackup = () => {
+    const state = useProjectStore.getState()
+    if (state.bagType == null && state.image == null && state.polygon.length === 0) {
+      setError('There is no design to export yet.')
+      return
+    }
+    const project = {
+      version: 1 as const,
+      bagType: state.bagType ?? undefined,
+      polygon: state.polygon,
+      referenceLine: state.referenceLine,
+      thicknessMm: state.thicknessMm,
+      features: state.features,
+      velcroWidthMm: state.velcroWidthMm,
+      mirrorSplitsToFarSide: state.mirrorSplitsToFarSide,
+      patternColors: state.patternColors,
+    }
+    const backup = createProjectBackup(project, state.image)
+    const blob = new Blob([JSON.stringify(backup, null, 2)], {
+      type: 'application/json',
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = backupFileName(state.bagType ?? undefined)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  const handleImportBackup = async (file: File | null | undefined) => {
+    if (!file) return
+    setError(null)
+    try {
+      const { project, image: importedImage } = parseProjectBackup(
+        await file.text(),
+      )
+      setStageStartMode('design')
+      hydrate({ ...project, image: importedImage })
+      saveProject(project)
+      if (importedImage) await saveImage(importedImage)
+      else await clearImage()
+      setMountedViews({ pattern: false, assembly: false })
+      setView('bag')
+      window.location.hash = ''
+    } catch (importError) {
+      setError(
+        importError instanceof Error
+          ? importError.message
+          : 'Could not import that backup.',
+      )
+    }
+  }
+
   if (!hydrated) {
     return <div className="boot">Loading…</div>
   }
@@ -500,6 +568,32 @@ export default function App() {
           <aside className="sidebar">
             <div className="sidebar-scroll">
               <FeaturesPanel />
+            </div>
+            <div className="sidebar-foot">
+              <button
+                type="button"
+                className="sidebar-link"
+                onClick={handleExportBackup}
+              >
+                Export backup
+              </button>
+              <button
+                type="button"
+                className="sidebar-link"
+                onClick={() => backupFileRef.current?.click()}
+              >
+                Import backup
+              </button>
+              <input
+                ref={backupFileRef}
+                type="file"
+                accept="application/json,.json"
+                hidden
+                onChange={(e) => {
+                  void handleImportBackup(e.target.files?.[0])
+                  e.target.value = ''
+                }}
+              />
             </div>
           </aside>
         )}
