@@ -153,4 +153,33 @@ describe('buildPatternSvg', () => {
       expect(group.querySelector('text')).not.toBeNull()
     }
   })
+
+  it('marks excess zones with cross-hatching and a label', () => {
+    const base = pieceOfSize('E1', 300, 120)
+    const svg = buildPatternSvg(
+      {
+        ...document,
+        pieces: [
+          {
+            ...base,
+            excessZones: [
+              {
+                label: 'EXCESS',
+                polygon: [
+                  { x: 0, y: 0 },
+                  { x: 50, y: 0 },
+                  { x: 50, y: 120 },
+                  { x: 0, y: 120 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      { annotate: true, allowRotation: false },
+    )
+    expect(svg).toContain('id="excess-hatch"')
+    expect(svg).toContain('url(#excess-hatch)')
+    expect(svg).toContain('>EXCESS</text>')
+  })
 })

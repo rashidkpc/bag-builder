@@ -107,6 +107,26 @@ function stripPiece(): PatternPiece {
       { x: 5, y: 115 },
     ],
     notches: [],
+    excessZones: [
+      {
+        label: 'EXCESS',
+        polygon: [
+          { x: 0, y: 0 },
+          { x: 50, y: 0 },
+          { x: 50, y: 120 },
+          { x: 0, y: 120 },
+        ],
+      },
+      {
+        label: 'EXCESS',
+        polygon: [
+          { x: 2030, y: 0 },
+          { x: 2080, y: 0 },
+          { x: 2080, y: 120 },
+          { x: 2030, y: 120 },
+        ],
+      },
+    ],
     dimensions: { cutWidthMm: 2080, cutHeightMm: 120 },
   }
 }

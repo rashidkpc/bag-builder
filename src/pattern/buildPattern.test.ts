@@ -74,8 +74,22 @@ describe('buildPatternDocument', () => {
     expect(main.dimensions.cutHeightMm).toBeCloseTo(520 - 25.4, 6)
 
     const strip = named(list, 'Perimeter strip')!
-    expect(strip.dimensions.cutWidthMm).toBeCloseTo(2030, 6)
+    expect(strip.dimensions.cutWidthMm).toBeCloseTo(2130, 6)
     expect(strip.dimensions.cutHeightMm).toBeCloseTo(50, 6)
+  })
+
+  it('adds marked excess beyond the seam allowance at both strip ends', () => {
+    const result = build()
+    if (!result.ok) throw new Error('expected pattern')
+    const strip = named(result.document.pieces, 'Perimeter strip')!
+    expect(strip.excessZones).toHaveLength(2)
+    expect(strip.excessZones?.every((zone) => zone.label === 'EXCESS')).toBe(true)
+    expect(strip.excessZones?.[0].polygon[1].x).toBeCloseTo(50, 6)
+    expect(strip.excessZones?.[1].polygon[0].x).toBeCloseTo(
+      strip.dimensions.cutWidthMm - 50,
+      6,
+    )
+    expect(strip.seam[0].x).toBeCloseTo(60, 6)
   })
 
   it('describes the inner strip, padding, sandwich and binding construction steps', () => {
@@ -156,7 +170,7 @@ describe('buildPatternDocument', () => {
     expect(testFit.newPieceIds).toBeUndefined()
 
     const cut = result.document.assembly.find((step) => step.id === 'cut')!
-    expect(cut.instructions.join(' ')).toMatch(/50 mm longer/)
+    expect(cut.instructions.join(' ')).toMatch(/excess beyond the seam allowance/)
     expect(cut.instructions.join(' ')).toMatch(/sew them together/)
     expect(cut.newPieceIds).toBeUndefined()
 
@@ -194,7 +208,7 @@ describe('buildPatternDocument', () => {
     ])
     const list = pieces(result)
     const strip = named(list, 'Perimeter strip')!
-    expect(strip.dimensions.cutWidthMm).toBeCloseTo(2030, 6)
+    expect(strip.dimensions.cutWidthMm).toBeCloseTo(2130, 6)
 
     if (!result.ok) throw new Error('expected pattern')
     expect(strip.quantity).toBe(2)
@@ -223,7 +237,7 @@ describe('buildPatternDocument', () => {
     const portNotches = strip.notches.filter((notch) => notch.id === 'H1')
     expect(portNotches).toHaveLength(2)
     for (const notch of portNotches) {
-      expect(notch.point.x).toBeCloseTo(10, 6)
+      expect(notch.point.x).toBeCloseTo(60, 6)
     }
 
     const cameraPieces = list.filter((piece) => piece.group === 'camera')

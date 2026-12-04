@@ -133,9 +133,10 @@ padding**. The padding is cut **10 mm narrower than the bag depth**, so it sits 
 clear of each long edge. The inner and outer strips must be continuous pieces, but the
 padding may be several pieces. Sew the strips good sides together across one short end,
 fold them apart so the bad sides face, then glue the padding between them and stitch
-around the assembly with a smaller seam allowance. Leave the strip about **50 mm longer**
-than the pattern; any unpadded tail is fine and is mostly trimmed at the hydration-port
-join. Leave the other short end open for that join. After the bag is turned, trim the
+around the assembly with a smaller seam allowance. The pattern adds **50 mm of excess at
+each end** beyond the seam allowance, marked with cross-hatching; any unpadded tail is fine
+and is mostly trimmed at the hydration-port join. Leave the other short end open for that
+join. After the bag is turned, trim the
 excess seam allowance even and bind the inner panel seams with **edge binding**; the BOM
 allows roughly twice the bag perimeter plus an overlap.
 
@@ -184,8 +185,8 @@ seams with edge binding.
 For the test fit, trim the far-side paper pieces along the dashed seam line to remove the
 **10 mm seam allowance**; the fabric pieces are still cut on the solid line with seam
 allowance. If the perimeter strip will not fit your fabric in one piece, cut and sew
-several sections and leave the strip about **50 mm longer** than the pattern so you have
-room to trim the hydration-port overlap.
+several sections. The strip pattern already includes **50 mm of excess at each end**, so
+you have room to trim the hydration-port overlap.
 
 At the hydration-port join, start and finish at the port and leave the top-tube section
 for last when possible. Trim the finishing end to about 20 mm: fold 10 mm under and

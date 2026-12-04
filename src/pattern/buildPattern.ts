@@ -3,6 +3,7 @@ import {
   PADDING_NARROWER_MM,
   PADDING_THICKNESS_MM,
   SEAM_ALLOWANCE_MM,
+  STRIP_EXCESS_MM,
   VELCRO_STRAP_HEIGHT_MM,
 } from '../model'
 import type { BagFeature, ReferenceLine } from '../model'
@@ -509,17 +510,41 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
     }
     const hydrationOverlapMm = hydrationPortMm ? HYDRATION_PORT_OVERLAP_MM : 0
     const stripLengthMm = perimeterMm + hydrationOverlapMm
+    const stripStartX = STRIP_EXCESS_MM + SA
+    const stripEndX = stripStartX + stripLengthMm
+    const stripCutRight = stripEndX + SA + STRIP_EXCESS_MM
+    const stripCutWidth = thicknessMm + 2 * SA
     const stripSeam: Pt[] = [
-      { x: SA, y: SA },
-      { x: SA + stripLengthMm, y: SA },
-      { x: SA + stripLengthMm, y: SA + thicknessMm },
-      { x: SA, y: SA + thicknessMm },
+      { x: stripStartX, y: SA },
+      { x: stripEndX, y: SA },
+      { x: stripEndX, y: SA + thicknessMm },
+      { x: stripStartX, y: SA + thicknessMm },
     ]
     const stripCut: Pt[] = [
       { x: 0, y: 0 },
-      { x: stripLengthMm + 2 * SA, y: 0 },
-      { x: stripLengthMm + 2 * SA, y: thicknessMm + 2 * SA },
-      { x: 0, y: thicknessMm + 2 * SA },
+      { x: stripCutRight, y: 0 },
+      { x: stripCutRight, y: stripCutWidth },
+      { x: 0, y: stripCutWidth },
+    ]
+    const excessZones = [
+      {
+        label: 'EXCESS',
+        polygon: [
+          { x: 0, y: 0 },
+          { x: STRIP_EXCESS_MM, y: 0 },
+          { x: STRIP_EXCESS_MM, y: stripCutWidth },
+          { x: 0, y: stripCutWidth },
+        ],
+      },
+      {
+        label: 'EXCESS',
+        polygon: [
+          { x: stripCutRight - STRIP_EXCESS_MM, y: 0 },
+          { x: stripCutRight, y: 0 },
+          { x: stripCutRight, y: stripCutWidth },
+          { x: stripCutRight - STRIP_EXCESS_MM, y: stripCutWidth },
+        ],
+      },
     ]
     pieces.push(
       makePiece({
@@ -530,6 +555,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         seam: stripSeam,
         cut: stripCut,
         quantity: 2,
+        excessZones,
         notches: stripNotches(
           marks,
           SA,
@@ -537,12 +563,13 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           thicknessMm,
           hydrationPortStationMm ?? 0,
           perimeterMm,
+          STRIP_EXCESS_MM,
         ),
         notes: [
           'Top long edge joins the camera-side panel; bottom long edge joins the far side.',
           'Notches run across both long edges.',
           'Cut two strips from this piece: one outer strip and one inner strip. The inner strip can be a different fabric; it acts as a lining.',
-          `Cut the outer and inner strips about ${len(50)} longer than the listed length; the extra is mostly trimmed at the hydration-port overlap.`,
+          `Both ends include a ${len(STRIP_EXCESS_MM)} excess zone beyond the seam allowance, marked with cross-hatching. Cut through it and trim the excess when you close the strip at the hydration port.`,
           'Padding may be several sections, especially pieces cut to the length of each side. It is only needed where the bag touches frame tubes, but extra padding elsewhere adds optional structure.',
           'Sew the inner and outer strips good sides together at one short end, fold so the bad sides face, glue the padding between them, then stitch around the assembly with a smaller seam allowance before joining it to the panels.',
           hydrationPortMm
@@ -887,12 +914,12 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         id: 'cut',
         title: 'Cut the fabric pieces',
         summary:
-          `Tape the pattern pieces together, cut the fabric and piece the outer and inner perimeter strips if needed. Leave the strips about ${len(50)} longer than the pattern.`,
+          `Tape the pattern pieces together, cut the fabric and piece the outer and inner perimeter strips if needed. The strip pattern includes ${len(STRIP_EXCESS_MM)} of excess at each end.`,
         instructions: [
           `Tape all pattern pages together and cut the required fabric pieces in the quantities shown. Keep the ${len(10)} seam allowance on the solid cut line.`,
           'If your fabric is not long or wide enough to cut the perimeter strip in one piece, cut several sections and sew them together until both the outer and inner strips are long enough.',
           'The inner and outer perimeter strips must be continuous at this point.',
-          `Leave the outer and inner perimeter strips about ${len(50)} longer than the pattern length. The extra is trimmed when you close the loop at the hydration port.`,
+          `The perimeter strip pattern already includes ${len(STRIP_EXCESS_MM)} of excess beyond the seam allowance at each end, marked with cross-hatching. Cut through it and trim the excess when you close the loop at the hydration port.`,
           'Cut the padding. It can be several pieces because it will be glued to the fabric.',
           'Transfer the notches.',
         ],

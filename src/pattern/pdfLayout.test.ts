@@ -350,7 +350,7 @@ describe('PDF pattern layout', () => {
 
   it('uses landscape automatically when it reduces the tile count', () => {
     const plan = planPatternPdf(build(), 'a4')
-    expect(plan.totalPages).toBe(27)
+    expect(plan.totalPages).toBe(28)
 
     const main = plan.tiles.filter((tile) => tile.piece.id === 'A1')
     expect(main).toHaveLength(8)
@@ -376,8 +376,8 @@ describe('PDF pattern layout', () => {
   it('tiles the long perimeter strip across fewer landscape pages', () => {
     const plan = planPatternPdf(build(), 'a4')
     const strip = plan.tiles.filter((tile) => tile.piece.id === 'S1')
-    expect(strip).toHaveLength(8)
-    expect(strip.every((tile) => tile.cols === 8 && tile.rows === 1)).toBe(true)
+    expect(strip).toHaveLength(9)
+    expect(strip.every((tile) => tile.cols === 9 && tile.rows === 1)).toBe(true)
     expect(strip.every((tile) => tile.page.orientation === 'landscape')).toBe(
       true,
     )

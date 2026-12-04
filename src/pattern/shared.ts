@@ -8,6 +8,7 @@ import type {
   PatternGroup,
   PatternNotch,
   PatternPiece,
+  PatternExcessZone,
   PatternPlacementGuide,
   PatternSpecialSeam,
 } from './types'
@@ -86,6 +87,10 @@ export function mirrorPiece(piece: PatternPiece, axisX: number): PatternPiece {
       a: mirrorPoint(seamMark.a, axisX),
       b: mirrorPoint(seamMark.b, axisX),
     })),
+    excessZones: piece.excessZones?.map((zone) => ({
+      ...zone,
+      polygon: mirrorPolygon(zone.polygon, axisX),
+    })),
     mirrored: true,
     notes: [...piece.notes, 'Mirror-reversed horizontally for the far side.'],
     dimensions: pieceDimensions(cut),
@@ -101,6 +106,7 @@ export function makePiece(args: {
   notches: PatternNotch[]
   placements?: PatternPlacementGuide[]
   specialSeams?: PatternSpecialSeam[]
+  excessZones?: PatternExcessZone[]
   notes?: string[]
   cut?: Pt[]
   quantity?: number
@@ -118,6 +124,7 @@ export function makePiece(args: {
     notches: args.notches,
     placements: args.placements ?? [],
     specialSeams: args.specialSeams ?? [],
+    ...(args.excessZones ? { excessZones: args.excessZones } : {}),
     mirrored: false,
     notes: args.notes ?? [],
     dimensions: pieceDimensions(cut),

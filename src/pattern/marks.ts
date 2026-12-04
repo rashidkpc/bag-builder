@@ -311,6 +311,7 @@ export function stripNotches(
   stripWidthMm: number,
   startStationMm = 0,
   perimeterMm = stripLengthMm,
+  startOffsetMm = 0,
 ): PatternNotch[] {
   const out: PatternNotch[] = []
   const wrap = (station: number): number => {
@@ -324,9 +325,10 @@ export function stripNotches(
     .filter((mark) => mark.stationMm != null)
     .sort((a, b) => (a.stationMm ?? 0) - (b.stationMm ?? 0))
 
+  const left = startOffsetMm + seamInsetMm
   for (const mark of perimeterMarks) {
-    const x = seamInsetMm + wrap((mark.stationMm ?? 0) - startStationMm)
-    if (x < seamInsetMm - 0.5 || x > seamInsetMm + stripLengthMm + 0.5) continue
+    const x = left + wrap((mark.stationMm ?? 0) - startStationMm)
+    if (x < left - 0.5 || x > left + stripLengthMm + 0.5) continue
 
     out.push({
       id: mark.id,

@@ -104,7 +104,7 @@ describe('AssemblyPage', () => {
     expect(cut?.querySelectorAll('.assembly-piece-grid').length).toBe(1)
     const cutStrip = cut?.querySelector('.assembly-strip-bar')
     expect(cutStrip?.textContent).toContain('Perimeter strip')
-    expect(cutStrip?.textContent).toContain('2030 mm long')
+    expect(cutStrip?.textContent).toContain('2130 mm long')
     expect(
       cutStrip?.querySelectorAll('.assembly-strip-break').length,
     ).toBe(2)
@@ -122,7 +122,7 @@ describe('AssemblyPage', () => {
     expect(
       stripDrawing?.querySelectorAll('.assembly-strip-break').length,
     ).toBe(2)
-    expect(stripDrawing?.textContent).toContain('2030 mm long')
+    expect(stripDrawing?.textContent).toContain('2130 mm long')
 
     const joinCamera = document.querySelector('#assembly-step-join-camera')
     expect(joinCamera?.querySelectorAll('[fill="#fee2e2"]').length).toBe(0)

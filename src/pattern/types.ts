@@ -64,6 +64,12 @@ export interface PatternPieceDimensions {
   cutHeightMm: number
 }
 
+/** An extra-length zone on a pattern piece, marked for later trimming. */
+export interface PatternExcessZone {
+  polygon: Pt[]
+  label: string
+}
+
 export interface PatternPiece {
   id: string
   name: string
@@ -79,6 +85,8 @@ export interface PatternPiece {
   notches: PatternNotch[]
   placements: PatternPlacementGuide[]
   specialSeams: PatternSpecialSeam[]
+  /** Extra material beyond the seam allowance, such as strip trim allowance. */
+  excessZones?: PatternExcessZone[]
   /** Far-side pieces are mirror-reversed for cutting the other side. */
   mirrored: boolean
   notes: string[]

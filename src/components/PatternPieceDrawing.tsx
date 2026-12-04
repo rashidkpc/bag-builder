@@ -201,12 +201,66 @@ export function PatternPieceDrawing({ piece }: { piece: PatternPiece }) {
         aria-label={`${piece.name} pattern piece`}
         style={{ width: `${widthPercent}%` }}
       >
+        <defs>
+          <pattern
+            id="piece-excess-hatch"
+            width="5"
+            height="5"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <path
+              d="M0 0 V5 M0 0 H5"
+              stroke="#9ca3af"
+              strokeWidth="0.35"
+            />
+          </pattern>
+        </defs>
+
         <path
           d={seamAllowancePath}
           fill="#e9e7e1"
           fillRule="evenodd"
           stroke="none"
         />
+
+        {(piece.excessZones ?? []).map((zone, zoneIndex) => {
+          const cx =
+            zone.polygon.reduce((sum, point) => sum + point.x, 0) /
+            Math.max(zone.polygon.length, 1)
+          const cy =
+            zone.polygon.reduce((sum, point) => sum + point.y, 0) /
+            Math.max(zone.polygon.length, 1)
+          return (
+            <g key={`excess-${zoneIndex}`}>
+              <path
+                d={polygonPath(zone.polygon)}
+                fill="url(#piece-excess-hatch)"
+                stroke="#9ca3af"
+                strokeWidth={1}
+                strokeDasharray="3 2"
+                vectorEffect="non-scaling-stroke"
+              >
+                <title>{zone.label}</title>
+              </path>
+              <text
+                x={cx}
+                y={cy}
+                fontSize={Math.min(fontMm, 6)}
+                fontWeight={700}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fill="#6b7280"
+                stroke="#ffffff"
+                strokeWidth={Math.min(fontMm, 6) * 0.35}
+                paintOrder="stroke"
+                fontFamily="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+              >
+                {zone.label}
+              </text>
+            </g>
+          )
+        })}
 
         <path
           d={polygonPath(piece.cut)}

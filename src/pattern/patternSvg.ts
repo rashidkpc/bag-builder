@@ -112,6 +112,14 @@ function drawPiece(
   const out: string[] = []
   const labels: SvgLabel[] = []
 
+  if (annotate) {
+    for (const zone of piece.excessZones ?? []) {
+      out.push(
+        `<path d="${polygonPath(zone.polygon)}" fill="url(#excess-hatch)" stroke="#9ca3af" stroke-width="${weights.frame}" stroke-dasharray="1 1"/>`,
+      )
+    }
+  }
+
   out.push(
     `<path d="${polygonPath(piece.cut)}" fill="none" stroke="${CUT_COLOR}" stroke-width="${weights.cut}" stroke-linejoin="round"/>`,
   )
@@ -180,6 +188,17 @@ function drawPiece(
     })
   }
 
+  if (annotate) {
+    for (const zone of piece.excessZones ?? []) {
+      labels.push({
+        value: zone.label,
+        at: toPage(tile, centroid(zone.polygon)),
+        size: 4.5,
+        anchor: 'middle',
+      })
+    }
+  }
+
   labels.push({
     value:
       piece.quantity > 1 ? `${piece.id} ×${piece.quantity}` : piece.id,
@@ -211,6 +230,14 @@ export function buildPatternSvg(
   const defs: string[] = []
   const groups: string[] = []
   const weights = projectionLineWeights(plan.widthMm)
+  if (
+    options.annotate &&
+    plan.tiles.some((tile) => (tile.piece.excessZones?.length ?? 0) > 0)
+  ) {
+    defs.push(
+      '<pattern id="excess-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0 V5 M0 0 H5" stroke="#9ca3af" stroke-width="0.35"/></pattern>',
+    )
+  }
   let clipIndex = 0
 
   for (const tile of plan.tiles) {

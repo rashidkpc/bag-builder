@@ -71,7 +71,7 @@ describe('PatternPage', () => {
     expect(screen.getByText('Far-side panel')).toBeTruthy()
     expect(screen.getByText('Perimeter strip')).toBeTruthy()
     expect(document.querySelector('.pattern-group-strip')).toBeTruthy()
-    expect(screen.getByText(/Suggested cut length: 2080 mm/)).toBeTruthy()
+    expect(screen.getByText(/Suggested cut length: 2180 mm/)).toBeTruthy()
     expect(screen.getByText(/different fabric; it acts as a lining/i)).toBeTruthy()
     expect(
       screen.getByRole('heading', { name: /Zipper end fabric/ }),

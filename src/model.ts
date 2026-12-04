@@ -89,6 +89,9 @@ export const FEATURE_POINTS: Record<FeatureKind, number> = {
 /** The perimeter strip overlaps itself by this much at a hydration port. */
 export const HYDRATION_PORT_OVERLAP_MM = 10
 
+/** Extra length allowed at each end of the frame-bag perimeter strip. */
+export const STRIP_EXCESS_MM = 50
+
 /** Default bag depth/width when a project has no saved value. */
 export const DEFAULT_THICKNESS_MM = 50
 

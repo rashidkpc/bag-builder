@@ -282,6 +282,63 @@ function drawTileFrame(
   pdf.setLineDashPattern([], 0)
 }
 
+/** Hatch and label any excess material that sits outside the seam allowance. */
+function drawExcessZones(
+  pdf: jsPDF,
+  tile: PatternPdfTile,
+  weights: LineWeights,
+) {
+  const zones = tile.piece.excessZones
+  if (!zones || zones.length === 0) return
+
+  for (const zone of zones) {
+    if (zone.polygon.length < 3) continue
+    const points = zone.polygon.map((point) => pagePoint(tile, point))
+    const xs = points.map((point) => point.x)
+    const ys = points.map((point) => point.y)
+    const minX = Math.min(...xs)
+    const maxX = Math.max(...xs)
+    const minY = Math.min(...ys)
+    const maxY = Math.max(...ys)
+    const width = maxX - minX
+    const height = maxY - minY
+    if (!(width > 0) || !(height > 0)) continue
+
+    pdf.saveGraphicsState()
+    pdf.moveTo(points[0].x, points[0].y)
+    for (let i = 1; i < points.length; i++) {
+      pdf.lineTo(points[i].x, points[i].y)
+    }
+    pdf.close()
+    pdf.clip()
+    pdf.discardPath()
+
+    pdf.setFillColor(246, 246, 246)
+    pdf.rect(minX, minY, width, height, 'F')
+    pdf.setDrawColor(150)
+    pdf.setLineWidth(Math.max(weights.frame, 0.1))
+    pdf.setLineDashPattern([], 0)
+    const step = 4
+    for (let x = minX - height; x <= maxX; x += step) {
+      pdf.line(x, minY, x + height, maxY)
+    }
+    for (let x = minX; x <= maxX + height; x += step) {
+      pdf.line(x, maxY, x - height, minY)
+    }
+    pdf.restoreGraphicsState()
+
+    pdf.setFont('helvetica', 'bold')
+    pdf.setFontSize(5.5)
+    pdf.setTextColor(110)
+    pdf.text(
+      zone.label,
+      xs.reduce((sum, x) => sum + x, 0) / xs.length,
+      ys.reduce((sum, y) => sum + y, 0) / ys.length,
+      { align: 'center' },
+    )
+  }
+}
+
 function drawPattern(
   pdf: jsPDF,
   tile: PatternPdfTile,
@@ -349,6 +406,8 @@ function drawPattern(
       { align: 'center' },
     )
   }
+
+  drawExcessZones(pdf, tile, weights)
 
   // Seam line
   pdf.setDrawColor(65)
