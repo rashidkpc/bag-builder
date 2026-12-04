@@ -204,7 +204,7 @@ function drawSplitFrame(
   const midY = clip.top + clip.height / 2
 
   pdf.setDrawColor(25)
-  pdf.setLineWidth(weights.notch)
+  pdf.setLineWidth(weights.cut)
   pdf.setLineDashPattern([], 0)
   if (tile.hasLeft) pdf.line(clip.left, clip.top, clip.left, bottom)
   if (tile.hasRight) pdf.line(right, clip.top, right, bottom)
@@ -300,7 +300,19 @@ function drawPattern(
   // Pass null so the rectangle only builds a path: `rect()` without a style
   // strokes and consumes the path, which would leave `clip()` with nothing to
   // intersect and let the full piece draw outside its cell.
-  pdf.rect(clip.left, clip.top, clip.width, clip.height, null)
+  //
+  // Grow the clip by half the widest stroke. A cut edge that coincides with a
+  // tile boundary would otherwise lose the outside half of its stroke, making
+  // edges of split pieces such as the perimeter strip look lighter.
+  const strokeOverhang =
+    Math.max(weights.cut, weights.seam, weights.notch, weights.mark) / 2
+  pdf.rect(
+    clip.left - strokeOverhang,
+    clip.top - strokeOverhang,
+    clip.width + strokeOverhang * 2,
+    clip.height + strokeOverhang * 2,
+    null,
+  )
   pdf.clip()
   pdf.discardPath()
 
