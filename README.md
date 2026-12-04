@@ -152,10 +152,11 @@ printer-safe margin**. A4 and Letter pages are tiled automatically; each piece c
 portrait or landscape, whichever needs fewer pages, and large pieces are split with a
 **10 mm overlap**. A0 and A1 export on landscape sheets, pack the pieces into each sheet
 as efficiently as possible and keep each sheet to a single fabric colour. Oversized
-pieces such as the perimeter strip are still tiled across sheets. Tiled pages include
-overlap guides, page/tile labels and corner alignment marks. Print with page scaling
-switched off and check the scale bar on each page before cutting. Solid lines are cut
-lines and dashed lines are seam lines.
+pieces such as the perimeter strip are still tiled across sheets. Oversized pieces split
+into parts include a **10 mm overlap band**, marked with cross-hatching and an **OVERLAP**
+label. Tiled pages include overlap guides, page/tile labels and corner alignment marks.
+Print with page scaling switched off and check the scale bar on each page before cutting.
+Solid lines are cut lines and dashed lines are seam lines.
 
 ### Design backups
 

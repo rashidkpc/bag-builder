@@ -179,9 +179,19 @@ describe('PDF pattern layout', () => {
 
     expect(plan.totalPages).toBe(1)
     const parts = plan.pages[0].tiles
-    expect(parts).toHaveLength(3)
+    expect(parts).toHaveLength(parts[0].cols * parts[0].rows)
+    expect(parts[0].cols).toBeGreaterThan(1)
     expect(parts.every((tile) => tile.split && tile.clip)).toBe(true)
     expect(parts.every((tile) => tile.piece.id === 'S1')).toBe(true)
+    const byCol = [...parts].sort((a, b) => a.col - b.col)
+    for (let i = 0; i < byCol.length - 1; i++) {
+      const sharedMm =
+        byCol[i].tileX +
+        byCol[i].clip!.width -
+        byCol[i + 1].tileX
+      expect(sharedMm).toBeGreaterThanOrEqual(TILE_OVERLAP_MM - RASTER_MM)
+      expect(sharedMm).toBeLessThanOrEqual(TILE_OVERLAP_MM + RASTER_MM)
+    }
     const first = parts.find((tile) => tile.col === 0)!
     const last = parts.find((tile) => tile.col === tile.cols - 1)!
     expect(first.hasLeft).toBe(false)

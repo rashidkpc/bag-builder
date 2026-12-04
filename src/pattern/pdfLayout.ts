@@ -596,16 +596,32 @@ function unitsForPiece(
   }
 
   const bounds = printBounds(piece)
-  const partCols = Math.max(1, Math.ceil(bounds.width / layout.width - 1e-9))
-  const partRows = Math.max(1, Math.ceil(bounds.height / layout.height - 1e-9))
-  const partWidth = bounds.width / partCols
-  const partHeight = bounds.height / partRows
+  // Split parts share a 10 mm band so the printed parts can be overlapped and
+  // taped back into one continuous pattern. The part width includes that band
+  // while adjacent windows step by one part minus the overlap.
+  const overlap = TILE_OVERLAP_MM
+  const usableWidth = Math.max(1, layout.width - overlap)
+  const usableHeight = Math.max(1, layout.height - overlap)
+  const partCols = Math.max(
+    1,
+    Math.ceil((bounds.width - overlap) / usableWidth - 1e-9),
+  )
+  const partRows = Math.max(
+    1,
+    Math.ceil((bounds.height - overlap) / usableHeight - 1e-9),
+  )
+  const partWidth =
+    (bounds.width + (partCols - 1) * overlap) / partCols
+  const partHeight =
+    (bounds.height + (partRows - 1) * overlap) / partRows
+  const stepX = partWidth - overlap
+  const stepY = partHeight - overlap
   const parts: PackUnit[] = []
   for (let row = 0; row < partRows; row++) {
     for (let col = 0; col < partCols; col++) {
       const window = {
-        x: bounds.minX + col * partWidth,
-        y: bounds.minY + row * partHeight,
+        x: bounds.minX + col * stepX,
+        y: bounds.minY + row * stepY,
         width: partWidth,
         height: partHeight,
         cols: partCols,

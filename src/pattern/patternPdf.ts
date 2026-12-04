@@ -182,12 +182,50 @@ function drawPageFooter(
   if (hasSplit) {
     pdf.setFontSize(5.4)
     pdf.text(
-      'CUT PARTS APART | ADD SEAM ALLOWANCE WHEN JOINING',
+      `CUT PARTS APART | OVERLAP HATCHED BANDS ${TILE_OVERLAP_MM} MM`,
       area.right,
       footerY - 2.6,
       { align: 'right' },
     )
   }
+}
+
+/** Cross-hatch a page-space band that marks the overlap between split parts. */
+function drawOverlapBand(
+  pdf: jsPDF,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  weights: LineWeights,
+  vertical: boolean,
+) {
+  if (!(width > 0) || !(height > 0)) return
+  pdf.saveGraphicsState()
+  pdf.rect(x, y, width, height, null)
+  pdf.clip()
+  pdf.discardPath()
+  pdf.setDrawColor(150)
+  pdf.setLineWidth(Math.max(weights.frame, 0.1))
+  pdf.setLineDashPattern([], 0)
+  const step = 4
+  for (let offset = -height; offset <= width; offset += step) {
+    pdf.line(x + offset, y, x + offset + height, y + height)
+  }
+  for (let offset = 0; offset <= width + height; offset += step) {
+    pdf.line(x + offset, y + height, x + offset - height, y)
+  }
+  pdf.restoreGraphicsState()
+
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(4.2)
+  pdf.setTextColor(105)
+  pdf.text(
+    `OVERLAP ${TILE_OVERLAP_MM}`,
+    x + width / 2,
+    y + height / 2,
+    { align: 'center', angle: vertical ? 90 : 0 },
+  )
 }
 
 /** Mark the join edges of a piece that was cut into parts to fit the sheet. */
@@ -200,25 +238,52 @@ function drawSplitFrame(
   if (!clip) return
   const right = clip.left + clip.width
   const bottom = clip.top + clip.height
-  const midX = clip.left + clip.width / 2
-  const midY = clip.top + clip.height / 2
+  const overlap = TILE_OVERLAP_MM
 
-  pdf.setDrawColor(25)
-  pdf.setLineWidth(weights.cut)
-  pdf.setLineDashPattern([], 0)
-  if (tile.hasLeft) pdf.line(clip.left, clip.top, clip.left, bottom)
-  if (tile.hasRight) pdf.line(right, clip.top, right, bottom)
-  if (tile.hasAbove) pdf.line(clip.left, clip.top, right, clip.top)
-  if (tile.hasBelow) pdf.line(clip.left, bottom, right, bottom)
-
-  pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(4.6)
-  pdf.setTextColor(125)
-  if (tile.hasLeft) pdf.text('JOIN', clip.left + 1.2, midY + 1.5)
-  if (tile.hasRight) pdf.text('JOIN', right - 1.2, midY + 1.5, { align: 'right' })
-  if (tile.hasAbove) pdf.text('JOIN', midX, clip.top + 3, { align: 'center' })
-  if (tile.hasBelow)
-    pdf.text('JOIN', midX, bottom - 1.2, { align: 'center' })
+  if (tile.hasLeft) {
+    drawOverlapBand(
+      pdf,
+      clip.left,
+      clip.top,
+      Math.min(overlap, clip.width),
+      clip.height,
+      weights,
+      true,
+    )
+  }
+  if (tile.hasRight) {
+    drawOverlapBand(
+      pdf,
+      right - Math.min(overlap, clip.width),
+      clip.top,
+      Math.min(overlap, clip.width),
+      clip.height,
+      weights,
+      true,
+    )
+  }
+  if (tile.hasAbove) {
+    drawOverlapBand(
+      pdf,
+      clip.left,
+      clip.top,
+      clip.width,
+      Math.min(overlap, clip.height),
+      weights,
+      false,
+    )
+  }
+  if (tile.hasBelow) {
+    drawOverlapBand(
+      pdf,
+      clip.left,
+      bottom - Math.min(overlap, clip.height),
+      clip.width,
+      Math.min(overlap, clip.height),
+      weights,
+      false,
+    )
+  }
   pdf.setLineDashPattern([], 0)
 }
 
