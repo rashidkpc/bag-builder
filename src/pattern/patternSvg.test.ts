@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import type { Pt } from '../geometry/types'
 import type { PatternDocument, PatternPiece } from './types'
@@ -137,5 +138,19 @@ describe('buildPatternSvg', () => {
     expect(stroke).not.toBeNull()
     // One projector pixel across a 1920 px frame.
     expect(Number(stroke![1])).toBeCloseTo(canvas.width / 1920, 2)
+  })
+
+  it('keeps annotations inside each piece group', () => {
+    const svg = buildPatternSvg(document, {
+      annotate: true,
+      allowRotation: true,
+    })
+    const dom = new DOMParser().parseFromString(svg, 'image/svg+xml')
+    const groups = Array.from(dom.querySelectorAll('svg > g'))
+    expect(groups).toHaveLength(document.pieces.length)
+    for (const group of groups) {
+      expect(group.querySelector('path')).not.toBeNull()
+      expect(group.querySelector('text')).not.toBeNull()
+    }
   })
 })

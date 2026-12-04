@@ -221,6 +221,7 @@ export function buildPatternSvg(
     )}) rotate(${n(degrees)})">${drawing.paths}</g>`
     const labels = drawing.labels.map(labelSvg).join('')
 
+    let clipAttribute = ''
     if (tile.clip) {
       const id = `piece-clip-${clipIndex++}`
       defs.push(
@@ -230,12 +231,14 @@ export function buildPatternSvg(
           tile.clip.height,
         )}"/></clipPath>`,
       )
-      groups.push(
-        `<g clip-path="url(#${id})">${transformed}${labels}</g>`,
-      )
-    } else {
-      groups.push(`${transformed}${labels}`)
+      clipAttribute = ` clip-path="url(#${id})"`
     }
+
+    // Keep each piece's labels inside the same group as its outlines so the
+    // whole piece can be selected or moved together in a vector editor.
+    groups.push(
+      `<g${clipAttribute}>${transformed}${labels}</g>`,
+    )
   }
 
   const width = n(plan.widthMm)
