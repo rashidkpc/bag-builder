@@ -466,11 +466,13 @@ export function PatternPage({
                     <span>Rotation optimization</span>
                   </label>
                   <p className="hint" id="rotation-hint">
-                    Pieces may be printed at any angle to use the sheet more
-                    efficiently. Grain and weave direction are not preserved, so
-                    don't use this for ripstop or any fabric with a visible grid
-                    or directional weave unless you are happy for pieces to sit
-                    off-grain.
+                    Tries each piece's longest edge horizontal first and avoids
+                    angles that leave long edges very slightly off horizontal or
+                    vertical, which project poorly. Other angles may be used to
+                    pack the sheet. Grain and weave direction are not preserved,
+                    so don't use this for ripstop or any fabric with a visible
+                    grid or directional weave unless you are happy for pieces to
+                    sit off-grain.
                   </p>
                 </div>
               </div>
@@ -505,9 +507,11 @@ export function PatternPage({
                     <span>Rotation optimization</span>
                   </label>
                   <p className="hint" id="svg-rotation-hint">
-                    Lets pieces turn to fit a smaller canvas. Grain and weave
-                    direction are not preserved, so don't use this for ripstop or
-                    any fabric with a visible grid or directional weave.
+                    Tries each piece's longest edge horizontal first and avoids
+                    near-axis slopes, then fits them to a smaller canvas. Grain
+                    and weave direction are not preserved, so don't use this for
+                    ripstop or any fabric with a visible grid or directional
+                    weave.
                   </p>
                 </div>
               </div>

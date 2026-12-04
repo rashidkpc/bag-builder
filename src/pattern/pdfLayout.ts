@@ -257,6 +257,13 @@ function planTiledPdf(document: PatternDocument, spec: PdfPageSpec): PatternPdfP
 export const RASTER_MM = 2
 /** Angles tried when rotation optimisation is on. */
 const ROTATION_STEP_DEG = 15
+/**
+ * A long edge within this many degrees of horizontal or vertical, but not
+ * exactly on it, reads as a fuzzy sloping line on a 1080p projector.
+ */
+const NEAR_AXIS_AVOID_DEG = 6
+/** Rotations within this tolerance count as exactly axis-aligned. */
+const AXIS_EPSILON_DEG = 0.2
 /** Clearance kept around each piece for notch labels and marks. */
 const MASK_MARGIN_CELLS = 2
 
@@ -482,13 +489,83 @@ function maskForPiece(
   return entry
 }
 
-function anglesFor(allowRotation: boolean): number[] {
-  if (!allowRotation) return [0]
-  const angles: number[] = []
-  for (let degrees = 0; degrees < 360; degrees += ROTATION_STEP_DEG) {
-    angles.push((degrees * Math.PI) / 180)
+function outlinePoints(piece: PatternPiece): Pt[] {
+  return piece.cut.length >= 3 ? piece.cut : piece.seam
+}
+
+/** Angle of the piece's longest outline edge, in radians. */
+export function longestEdgeAngle(piece: PatternPiece): number | null {
+  const points = outlinePoints(piece)
+  if (points.length < 2) return null
+  let longest = 0
+  let angle: number | null = null
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i]
+    const b = points[(i + 1) % points.length]
+    const length = Math.hypot(b.x - a.x, b.y - a.y)
+    if (length > longest) {
+      longest = length
+      angle = Math.atan2(b.y - a.y, b.x - a.x)
+    }
   }
-  return angles
+  return angle
+}
+
+function normalizeAngle(angle: number): number {
+  const twoPi = Math.PI * 2
+  return ((angle % twoPi) + twoPi) % twoPi
+}
+
+function distanceToAxisDegrees(degrees: number): number {
+  const remainder = ((degrees % 90) + 90) % 90
+  return Math.min(remainder, 90 - remainder)
+}
+
+/**
+ * Projector-friendly angles for one piece. The longest edge is offered exactly
+ * horizontal first, then exactly vertical, then a coarse grid. Grid rotations
+ * that would leave the longest edge very slightly off horizontal or vertical
+ * are dropped, because those lines shimmer on a 1080p projector.
+ */
+export function packingAnglesForPiece(
+  piece: PatternPiece,
+  allowRotation: boolean,
+): number[] {
+  if (!allowRotation) return [0]
+
+  const longest = longestEdgeAngle(piece)
+  const aligned = longest != null ? normalizeAngle(-longest) : null
+  const angles: number[] = []
+  const seen = new Set<string>()
+  const add = (angle: number) => {
+    const normalized = normalizeAngle(angle)
+    if (longest != null) {
+      const longestDegrees =
+        ((longest + normalized) * 180) / Math.PI
+      const axisDistance = distanceToAxisDegrees(longestDegrees)
+      if (
+        axisDistance > AXIS_EPSILON_DEG &&
+        axisDistance < NEAR_AXIS_AVOID_DEG
+      ) {
+        return
+      }
+    }
+    const key = normalized.toFixed(6)
+    if (seen.has(key)) return
+    seen.add(key)
+    angles.push(normalized)
+  }
+
+  // Prefer the longest edge exactly horizontal; vertical is the fallback for
+  // packing when horizontal does not fit as well.
+  if (aligned != null) {
+    add(aligned)
+    add(aligned + Math.PI / 2)
+  }
+  for (let degrees = 0; degrees < 360; degrees += ROTATION_STEP_DEG) {
+    add((degrees * Math.PI) / 180)
+  }
+  return angles.length > 0 ? angles : [0]
 }
 
 /**
@@ -506,7 +583,7 @@ function unitsForPiece(
   const rows = Math.floor(layout.height / RASTER_MM)
   const variants: PackVariant[] = []
   let area = 0
-  for (const angle of anglesFor(allowRotation)) {
+  for (const angle of packingAnglesForPiece(piece, allowRotation)) {
     const entry = maskForPiece(piece, angle, cache)
     if (entry.dilated.widthCells > cols || entry.dilated.heightCells > rows) {
       continue

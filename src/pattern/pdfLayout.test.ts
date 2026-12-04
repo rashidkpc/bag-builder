@@ -8,6 +8,8 @@ import {
   PRINTER_MARGIN_MM,
   RASTER_MM,
   TILE_OVERLAP_MM,
+  longestEdgeAngle,
+  packingAnglesForPiece,
   planPatternPdf,
   printableArea,
   PDF_PAGE_SPECS,
@@ -446,5 +448,54 @@ describe('PDF pattern layout', () => {
     expect(plan.tiles.map((tile) => tile.pageNumber)).toEqual(
       Array.from({ length: plan.totalPages }, (_, index) => index + 1),
     )
+  })
+})
+
+describe('projector-friendly rotations', () => {
+  function slopedPiece(degrees: number): PatternPiece {
+    const angle = (degrees * Math.PI) / 180
+    const rotate = (x: number, y: number): Pt => ({
+      x: x * Math.cos(angle) - y * Math.sin(angle),
+      y: x * Math.sin(angle) + y * Math.cos(angle),
+    })
+    return {
+      ...pieceOfSize('sloped', 100, 20),
+      cut: [rotate(0, 0), rotate(100, 0), rotate(100, 20), rotate(0, 20)],
+    }
+  }
+
+  function axisDistance(degrees: number): number {
+    const remainder = ((degrees % 90) + 90) % 90
+    return Math.min(remainder, 90 - remainder)
+  }
+
+  it('finds the longest edge angle', () => {
+    expect(longestEdgeAngle(pieceOfSize('wide', 100, 20)) ?? 0).toBeCloseTo(0, 6)
+    expect(longestEdgeAngle(slopedPiece(3)) ?? 0).toBeCloseTo(
+      (3 * Math.PI) / 180,
+      6,
+    )
+  })
+
+  it('offers the longest edge exactly horizontal before anything else', () => {
+    const piece = slopedPiece(3)
+    const angles = packingAnglesForPiece(piece, true)
+    const longest = longestEdgeAngle(piece)!
+    const firstDegrees = ((longest + angles[0]) * 180) / Math.PI
+    expect(axisDistance(firstDegrees)).toBeCloseTo(0, 6)
+  })
+
+  it('avoids near-axis rotations that are not actually axis-aligned', () => {
+    const piece = slopedPiece(3)
+    const longest = longestEdgeAngle(piece)!
+    for (const angle of packingAnglesForPiece(piece, true)) {
+      const degrees = ((longest + angle) * 180) / Math.PI
+      const distance = axisDistance(degrees)
+      expect(distance <= 0.2 || distance >= 6).toBe(true)
+    }
+  })
+
+  it('keeps only 0 when rotation optimisation is off', () => {
+    expect(packingAnglesForPiece(slopedPiece(3), false)).toEqual([0])
   })
 })
