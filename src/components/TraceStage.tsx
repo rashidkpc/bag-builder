@@ -677,11 +677,18 @@ export function TraceStage({
       setHoverInsert(null)
       const world = screenToWorld(e.clientX, e.clientY)
       const insetPx = zipperInsetAt(polygon, world)
+      const visiblePx =
+        mmPerPx != null
+          ? zipperVisibleWidthMm(
+              zipperFeature?.widthMm ?? ZIPPER_WIDTH_MM,
+              SEAM_ALLOWANCE_MM,
+            ) / mmPerPx
+          : 0
       if (
         insetPx != null &&
         mmPerPx != null &&
         insetPx > 0 &&
-        zipperSplit(polygon, insetPx)
+        zipperSplit(polygon, insetPx, visiblePx)
       ) {
         setZipperInset(zipperDragRef.current.id, insetPx * mmPerPx)
       }

@@ -63,7 +63,12 @@ export interface ZipperSplit {
   upper: Pt[]
   /** The rest of the panel, below the zipper. */
   main: Pt[]
+  /** Centreline of the zipper tape. */
   zipper: { start: Pt; end: Pt; lengthMm: number }
+  /** Fabric seam line along the upper edge of the visible zipper. */
+  upperSeam: { start: Pt; end: Pt }
+  /** Fabric seam line along the lower edge of the visible zipper. */
+  lowerSeam: { start: Pt; end: Pt }
 }
 
 /** The edge a zipper is measured from and its inward direction. */
@@ -194,20 +199,41 @@ export function zipperInsetAt(poly: Pt[], point: Pt): number | null {
   return dot(sub(point, ref.origin), ref.normal)
 }
 
-function splitAt(poly: Pt[], ref: ZipperReference, inset: number): ZipperSplit | null {
+function splitAt(
+  poly: Pt[],
+  ref: ZipperReference,
+  inset: number,
+  visibleWidth = 0,
+): ZipperSplit | null {
   if (!(inset > 0)) return null
 
-  const origin = {
+  const halfVisible = Math.max(0, visibleWidth) / 2
+  const centre = {
     x: ref.origin.x + ref.normal.x * inset,
     y: ref.origin.y + ref.normal.y * inset,
   }
+  const upperOrigin = {
+    x: centre.x - ref.normal.x * halfVisible,
+    y: centre.y - ref.normal.y * halfVisible,
+  }
+  const lowerOrigin = {
+    x: centre.x + ref.normal.x * halfVisible,
+    y: centre.y + ref.normal.y * halfVisible,
+  }
 
-  const upper = clipHalfPlane(poly, origin, ref.normal)
-  const main = clipHalfPlane(poly, origin, { x: -ref.normal.x, y: -ref.normal.y })
+  // The fabric seam lines sit at the edges of the visible zipper. The cut
+  // pieces still overlap behind the tape because each carries a seam allowance.
+  const upper = clipHalfPlane(poly, upperOrigin, ref.normal)
+  const main = clipHalfPlane(poly, lowerOrigin, {
+    x: -ref.normal.x,
+    y: -ref.normal.y,
+  })
   if (upper.length < 3 || main.length < 3) return null
 
-  const zipper = chordThrough(poly, origin, ref.normal, ref.dir)
-  if (!zipper) return null
+  const zipper = chordThrough(poly, centre, ref.normal, ref.dir)
+  const upperSeam = chordThrough(poly, upperOrigin, ref.normal, ref.dir)
+  const lowerSeam = chordThrough(poly, lowerOrigin, ref.normal, ref.dir)
+  if (!zipper || !upperSeam || !lowerSeam) return null
 
   return {
     upper,
@@ -217,36 +243,74 @@ function splitAt(poly: Pt[], ref: ZipperReference, inset: number): ZipperSplit |
       end: zipper.end,
       lengthMm: dist(zipper.start, zipper.end),
     },
+    upperSeam,
+    lowerSeam,
   }
 }
 
 /**
  * Split a side panel with a zipper line `inset` inward from the topmost edge,
- * parallel to it. Returns the upper strip, main panel and zipper segment, or
- * null if the inset doesn't fit the panel.
+ * parallel to it. `visibleWidth` is the part of the zipper tape left exposed
+ * between the two seam allowances; the fabric seam lines are placed that far
+ * apart so the assembled panel keeps the original outline. Returns the upper
+ * strip, main panel and zipper geometry, or null if the inset doesn't fit.
  */
-export function zipperSplit(poly: Pt[], inset: number = ZIPPER_INSET_MM): ZipperSplit | null {
+export function zipperSplit(
+  poly: Pt[],
+  inset: number = ZIPPER_INSET_MM,
+  visibleWidth = 0,
+): ZipperSplit | null {
   const ref = zipperReference(poly)
-  return ref ? splitAt(poly, ref, inset) : null
+  return ref ? splitAt(poly, ref, inset, visibleWidth) : null
 }
 
 /**
- * Largest inset at or below `inset` that still produces a valid split. Keeps a
- * zipper visible after the outline is edited (for example, when the panel
- * becomes shallower than the stored inset).
+ * Nearest inset that still produces a valid split. Keeps a zipper visible
+ * after the outline is edited (for example, when the panel becomes shallower
+ * than the stored inset, or the stored inset is too close to the edge for the
+ * visible zipper band).
  */
-export function clampZipperInset(poly: Pt[], inset: number): number | null {
+export function clampZipperInset(
+  poly: Pt[],
+  inset: number,
+  visibleWidth = 0,
+): number | null {
   const ref = zipperReference(poly)
   if (!ref || !(inset > 0)) return null
-  if (splitAt(poly, ref, inset)) return inset
+  if (splitAt(poly, ref, inset, visibleWidth)) return inset
 
-  let lo = inset * 1e-4
-  if (!splitAt(poly, ref, lo)) return null
-  let hi = inset
+  // Find the deepest centreline inset that still splits the panel, then keep
+  // the visible zipper band inside that range.
+  const xs = poly.map((point) => point.x)
+  const ys = poly.map((point) => point.y)
+  const searchLimit =
+    Math.hypot(
+      Math.max(...xs) - Math.min(...xs),
+      Math.max(...ys) - Math.min(...ys),
+    ) + 1
+  let deepest = Math.max(1e-6, inset * 1e-4)
+  if (!splitAt(poly, ref, deepest, 0)) return null
+  let shallow = Math.max(deepest, searchLimit)
+  for (let i = 0; i < 24; i++) {
+    const mid = (deepest + shallow) / 2
+    if (splitAt(poly, ref, mid, 0)) deepest = mid
+    else shallow = mid
+  }
+
+  const halfVisible = Math.max(0, visibleWidth) / 2
+  const minInset = halfVisible + 1e-6
+  const deepestAllowed = deepest - halfVisible - 1e-6
+  if (minInset > deepestAllowed) return null
+
+  const candidate = Math.min(Math.max(inset, minInset), deepestAllowed)
+  if (splitAt(poly, ref, candidate, visibleWidth)) return candidate
+
+  let lo = minInset
+  let hi = deepestAllowed
   for (let i = 0; i < 20; i++) {
     const mid = (lo + hi) / 2
-    if (splitAt(poly, ref, mid)) lo = mid
+    if (splitAt(poly, ref, mid, visibleWidth)) lo = mid
     else hi = mid
   }
-  return lo
+  return splitAt(poly, ref, lo, visibleWidth) ? lo : null
 }

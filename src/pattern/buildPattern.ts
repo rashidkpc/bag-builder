@@ -226,6 +226,26 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
             x: layout.zipper.zipper.end.x * mmPerPx,
             y: layout.zipper.zipper.end.y * mmPerPx,
           },
+          upperSeam: {
+            start: {
+              x: layout.zipper.upperSeam.start.x * mmPerPx,
+              y: layout.zipper.upperSeam.start.y * mmPerPx,
+            },
+            end: {
+              x: layout.zipper.upperSeam.end.x * mmPerPx,
+              y: layout.zipper.upperSeam.end.y * mmPerPx,
+            },
+          },
+          lowerSeam: {
+            start: {
+              x: layout.zipper.lowerSeam.start.x * mmPerPx,
+              y: layout.zipper.lowerSeam.start.y * mmPerPx,
+            },
+            end: {
+              x: layout.zipper.lowerSeam.end.x * mmPerPx,
+              y: layout.zipper.lowerSeam.end.y * mmPerPx,
+            },
+          },
         }
       : null
     const tapeWidthMm = layout.zipperFeature?.widthMm ?? ZIPPER_WIDTH_MM
@@ -413,7 +433,18 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
             : `Split piece ${++cameraSplit}`
       const id = `A${index + 1}`
       const zipperSeams = zipperMm
-        ? lineOverlapSegments(seam, zipperMm.start, zipperMm.end).map(
+        ? [
+            ...lineOverlapSegments(
+              seam,
+              zipperMm.upperSeam.start,
+              zipperMm.upperSeam.end,
+            ),
+            ...lineOverlapSegments(
+              seam,
+              zipperMm.lowerSeam.start,
+              zipperMm.lowerSeam.end,
+            ),
+          ].map(
             (segment) =>
               ({
                 kind: 'zipper',
@@ -762,7 +793,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
     if (zipperMm) {
       const openingMm = distance(zipperMm.start, zipperMm.end)
       notes.push(
-        `The zipper seam is the panel centreline. Both pieces have ${len(SA)} allowances, so a ${len(tapeWidthMm)} tape leaves ${len(visibleWidthMm)} visible.`,
+        `The two zipper seam lines sit ${len(visibleWidthMm)} apart at the edges of the visible zipper. The tape is centred between them; the ${len(SA)} allowances on both pieces hide behind the tape.`,
       )
       if (fittedEndFabricMm > 0) {
         notes.push(

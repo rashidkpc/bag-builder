@@ -70,8 +70,12 @@ describe('buildPatternDocument', () => {
     ])
 
     const main = named(list, 'Main panel')!
+    const visibleWidthMm = (33.3 - 2 * SEAM_ALLOWANCE_MM)
     expect(main.dimensions.cutWidthMm).toBeCloseTo(520, 6)
-    expect(main.dimensions.cutHeightMm).toBeCloseTo(520 - 25.4, 6)
+    expect(main.dimensions.cutHeightMm).toBeCloseTo(
+      520 - 25.4 - visibleWidthMm / 2,
+      6,
+    )
 
     const strip = named(list, 'Perimeter strip')!
     expect(strip.dimensions.cutWidthMm).toBeCloseTo(2130, 6)
@@ -318,21 +322,70 @@ describe('buildPatternDocument', () => {
     const main = named(list, 'Main panel')!
     const far = named(list, 'Far-side panel')!
 
+    const visibleWidthMm = result.ok
+      ? (result.document.zipper?.visibleWidthMm ?? 0)
+      : 0
     const upperSeam = boundsOf(upper.seam)
     const mainSeam = boundsOf(main.seam)
     const farSeam = boundsOf(far.seam)
     expect(upperSeam.width).toBeCloseTo(farSeam.width, 6)
     expect(mainSeam.width).toBeCloseTo(farSeam.width, 6)
-    expect(upperSeam.height + mainSeam.height).toBeCloseTo(farSeam.height, 6)
+    expect(upperSeam.height + mainSeam.height + visibleWidthMm).toBeCloseTo(
+      farSeam.height,
+      6,
+    )
 
     const upperCut = boundsOf(upper.cut)
     const mainCut = boundsOf(main.cut)
     const farCut = boundsOf(far.cut)
     expect(upperCut.width).toBeCloseTo(farCut.width, 6)
     expect(mainCut.width).toBeCloseTo(farCut.width, 6)
-    expect(
-      upperCut.height + mainCut.height - 2 * SEAM_ALLOWANCE_MM,
-    ).toBeCloseTo(farCut.height, 6)
+    const overlap = Math.max(0, 2 * SEAM_ALLOWANCE_MM - visibleWidthMm)
+    expect(upperCut.height + mainCut.height - overlap).toBeCloseTo(
+      farCut.height,
+      6,
+    )
+  })
+
+  it('splits a 100 mm panel into 41 mm upper and 81 mm lower cuts for a 38 mm zipper', () => {
+    const result = buildPatternDocument({
+      polygon: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ],
+      features: [
+        {
+          id: 'zip',
+          kind: 'zipper',
+          points: [],
+          insetMm: 30,
+          widthMm: 38,
+        },
+        requiredHydrationPort,
+      ],
+      referenceLine: {
+        a: { x: 0, y: 0 },
+        b: { x: 100, y: 0 },
+        lengthMm: 100,
+      },
+      thicknessMm: 30,
+      velcroWidthMm: 50.8,
+      mirrorSplitsToFarSide: false,
+    })
+    if (!result.ok) throw new Error(result.error)
+    const list = result.document.pieces
+    const upper = named(list, 'Upper strip')!
+    const main = named(list, 'Main panel')!
+    const far = named(list, 'Far-side panel')!
+
+    expect(boundsOf(upper.seam).height).toBeCloseTo(21, 6)
+    expect(boundsOf(main.seam).height).toBeCloseTo(61, 6)
+    expect(boundsOf(upper.cut).height).toBeCloseTo(41, 6)
+    expect(boundsOf(main.cut).height).toBeCloseTo(81, 6)
+    expect(boundsOf(far.seam).height).toBeCloseTo(100, 6)
+    expect(result.document.zipper?.visibleWidthMm).toBeCloseTo(18, 6)
   })
 
   it('omits the zipper end fabric pieces when the tab length is zero', () => {

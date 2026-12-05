@@ -254,10 +254,16 @@ export function FeaturesPanel() {
     features.find((feature) => feature.kind === 'perimeter-zipper-pull') ??
     null
   const pullEnd = topTubePullEnd(features)
-  const zipperFits =
-    isTopTube
-      ? defaultTopTubeZipperSpan(polygon) != null
-      : mmPerPx != null && zipperSplit(polygon, ZIPPER_INSET_MM / mmPerPx) != null
+  const zipperVisiblePx = mmPerPx
+    ? zipperVisibleWidthMm(
+        zipperFeature?.widthMm ?? ZIPPER_WIDTH_MM,
+        SEAM_ALLOWANCE_MM,
+      ) / mmPerPx
+    : 0
+  const zipperFits = isTopTube
+    ? defaultTopTubeZipperSpan(polygon) != null
+    : mmPerPx != null &&
+      zipperSplit(polygon, ZIPPER_INSET_MM / mmPerPx, zipperVisiblePx) != null
   const editingReference = editingTarget?.kind === 'reference'
   const editingBody = editingTarget?.kind === 'body'
   const editingFeature =
@@ -324,7 +330,11 @@ export function FeaturesPanel() {
   const effectiveZipperInsetMm = (feature: BagFeature): number => {
     const stored = feature.insetMm ?? ZIPPER_INSET_MM
     if (!mmPerPx) return stored
-    const clamped = clampZipperInset(polygon, stored / mmPerPx)
+    const clamped = clampZipperInset(
+      polygon,
+      stored / mmPerPx,
+      zipperVisiblePx,
+    )
     return clamped != null ? clamped * mmPerPx : stored
   }
   const zipperWidthOf = (feature: BagFeature): number =>
@@ -385,7 +395,11 @@ export function FeaturesPanel() {
     if (feature.kind === 'zipper') {
       const split =
         mmPerPx != null
-          ? zipperSplit(polygon, effectiveZipperInsetMm(feature) / mmPerPx)
+          ? zipperSplit(
+              polygon,
+              effectiveZipperInsetMm(feature) / mmPerPx,
+              zipperVisiblePx,
+            )
           : null
       const openingPx = split?.zipper.lengthMm ?? null
       const openingMm =
@@ -668,9 +682,16 @@ export function FeaturesPanel() {
     if (feature.kind === 'split-piece') {
       const zipperInsetPx =
         zipperFeature && mmPerPx
-          ? clampZipperInset(polygon, (zipperFeature.insetMm ?? ZIPPER_INSET_MM) / mmPerPx)
+          ? clampZipperInset(
+              polygon,
+              (zipperFeature.insetMm ?? ZIPPER_INSET_MM) / mmPerPx,
+              zipperVisiblePx,
+            )
           : null
-      const zipper = zipperInsetPx != null ? zipperSplit(polygon, zipperInsetPx) : null
+      const zipper =
+        zipperInsetPx != null
+          ? zipperSplit(polygon, zipperInsetPx, zipperVisiblePx)
+          : null
       const base = zipper
         ? [
             { key: PANEL_KEY, polygon: zipper.main },

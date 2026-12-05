@@ -320,7 +320,9 @@ thickness (`1 L = 1,000,000 mm³`).
 
 For a frame bag the lateral surface is a padded perimeter strip (outer strip + foam + inner
 strip). The photo-side panel is split by the zipper feature, parallel to the topmost edge
-at a user-adjustable inset (default 25.4 mm). The tape stops a fabric tab short of each end
+at a user-adjustable inset (default 25.4 mm). The fabric seam lines sit at the edges of
+the visible zipper, one visible-width apart, so the upper strip, zipper and lower panel
+assemble back to the original panel outline. The tape stops a fabric tab short of each end
 (15 mm finished by default); the tab is cut 35 mm × the tape width to include 10 mm seam
 allowance at each short end, while the preview shows the visible width.
 

@@ -92,6 +92,21 @@ describe('clampZipperInset', () => {
     expect(inset).toBeLessThan(50)
     expect(zipperSplit(rectangle, inset)).not.toBeNull()
   })
+
+  it('keeps the visible zipper band inside the panel', () => {
+    const inset = clampZipperInset(rectangle, 5, 30)
+    expect(inset).not.toBeNull()
+    if (inset == null) return
+    expect(inset).toBeGreaterThanOrEqual(15)
+    expect(inset).toBeLessThanOrEqual(35)
+    expect(zipperSplit(rectangle, inset, 30)).not.toBeNull()
+
+    const pulledBack = clampZipperInset(rectangle, 48, 10)
+    expect(pulledBack).not.toBeNull()
+    if (pulledBack == null) return
+    expect(pulledBack).toBeCloseTo(45, 3)
+    expect(zipperSplit(rectangle, pulledBack, 10)).not.toBeNull()
+  })
 })
 
 describe('zipperSplit', () => {
@@ -103,6 +118,29 @@ describe('zipperSplit', () => {
     expect(area(split.upper)).toBeCloseTo(150 * ZIPPER_INSET_MM, 6)
     expect(area(split.main)).toBeCloseTo(150 * (50 - ZIPPER_INSET_MM), 6)
     expect(area(split.upper) + area(split.main)).toBeCloseTo(area(rectangle), 6)
+  })
+
+  it('leaves the visible zipper width between the two seam lines', () => {
+    const panel = [
+      { x: 0, y: 0 },
+      { x: 150, y: 0 },
+      { x: 150, y: 100 },
+      { x: 0, y: 100 },
+    ]
+    const split = zipperSplit(panel, 30, 18)
+    expect(split).not.toBeNull()
+    if (!split) return
+    expect(area(split.upper)).toBeCloseTo(150 * 21, 6)
+    expect(area(split.main)).toBeCloseTo(150 * 61, 6)
+    expect(split.upperSeam.start.y).toBeCloseTo(21, 6)
+    expect(split.upperSeam.end.y).toBeCloseTo(21, 6)
+    expect(split.lowerSeam.start.y).toBeCloseTo(39, 6)
+    expect(split.lowerSeam.end.y).toBeCloseTo(39, 6)
+    expect(split.zipper.start.y).toBeCloseTo(30, 6)
+    expect(area(split.upper) + area(split.main)).toBeCloseTo(
+      area(panel) - 150 * 18,
+      6,
+    )
   })
 
   it('reports the perimeter of each piece', () => {

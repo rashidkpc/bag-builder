@@ -1,5 +1,8 @@
 import type { BagFeature, ReferenceLine } from '../model'
-import { mmPerPxFromReferenceLine } from '../model'
+import {
+  SEAM_ALLOWANCE_MM,
+  mmPerPxFromReferenceLine,
+} from '../model'
 import type { Pt } from './types'
 import {
   buildPieces,
@@ -9,8 +12,10 @@ import {
 } from './pieces'
 import {
   ZIPPER_INSET_MM,
+  ZIPPER_WIDTH_MM,
   clampZipperInset,
   zipperSplit,
+  zipperVisibleWidthMm,
   type ZipperSplit,
 } from './zipper'
 import { PANEL_KEY, UPPER_KEY } from '../patternColors'
@@ -43,12 +48,21 @@ export function buildBagLayout(
   const mmPerPx = mmPerPxFromReferenceLine(referenceLine)
   const zipperFeature = features.find((feature) => feature.kind === 'zipper') ?? null
 
+  const tapeWidthMm = zipperFeature?.widthMm ?? ZIPPER_WIDTH_MM
+  const visibleWidthMm = zipperVisibleWidthMm(tapeWidthMm, SEAM_ALLOWANCE_MM)
+  const visibleWidthPx = mmPerPx ? visibleWidthMm / mmPerPx : 0
   const zipperInsetPx =
     zipperFeature && mmPerPx
-      ? clampZipperInset(polygon, (zipperFeature.insetMm ?? ZIPPER_INSET_MM) / mmPerPx)
+      ? clampZipperInset(
+          polygon,
+          (zipperFeature.insetMm ?? ZIPPER_INSET_MM) / mmPerPx,
+          visibleWidthPx,
+        )
       : null
   const zipper =
-    zipperInsetPx != null && n >= 3 ? zipperSplit(polygon, zipperInsetPx) : null
+    zipperInsetPx != null && n >= 3
+      ? zipperSplit(polygon, zipperInsetPx, visibleWidthPx)
+      : null
 
   const splitInputs: SplitFeatureInput[] = features
     .filter((feature) => feature.kind === 'split-piece' && feature.points.length >= 2)
