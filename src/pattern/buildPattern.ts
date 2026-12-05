@@ -989,9 +989,15 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         title: 'Assemble the Zipper',
         summary:
           fittedEndFabricMm > 0
-            ? 'Install the pull, close the zipper and sew and topstitch a tab to each end of the tape.'
+            ? 'Extend the zipper tape with a fabric tab at each end, using the tab seam as a stop, then dry-fit it to the upper and lower pieces before cutting.'
             : 'Install the pull and close the zipper, with the pull around the middle of the tape.',
         instructions: [
+          ...(fittedEndFabricMm > 0
+            ? [
+                'In this step we are "extending" the zipper tape a little at each end and using the seam that joins each fabric tab to the tape to create a stop. Without these fabric extensions, the perimeter strip would have to be sewn with the zipper in it and the zipper ends bound, which would be bulky, hard to sew and look bad.',
+              ]
+            : []),
+          `Before cutting the zipper tape, do a dry assembly with the tape and the two pieces it will join (the upper and lower camera-side pieces). Check that the tape ${fittedEndFabricMm > 0 ? `plus a ${len(fittedEndFabricMm)} tab at each end ` : ''}matches the ${len(distance(zipperMm.start, zipperMm.end))} opening, then cut the tape to ${len(zipperLengthMm)}.`,
           'Make sure the zipper pull is installed on the zipper tape.',
           'The zipper should be fully closed, with the pull somewhere around the middle of the tape.',
           ...(fittedEndFabricMm > 0

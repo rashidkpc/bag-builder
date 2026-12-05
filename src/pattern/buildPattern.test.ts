@@ -591,6 +591,13 @@ describe('buildPatternDocument', () => {
     expect(zipperEnds.pieceIds).toContain('F1')
     expect(zipperEnds.newPieceIds).toBeUndefined()
     expect(zipperEnds.bomItems).toContain('Zipper')
+    expect(zipperEnds.instructions[0]).toMatch(/extending/)
+    expect(zipperEnds.instructions[0]).toMatch(/perimeter strip/)
+    expect(zipperEnds.instructions[0]).toMatch(/bulky/)
+    expect(zipperEnds.instructions[1]).toMatch(/dry assembly/)
+    expect(zipperEnds.instructions[1]).toMatch(
+      /upper and lower camera-side pieces/,
+    )
     expect(zipperEnds.instructions.join(' ')).toMatch(/zipper pull/)
     expect(zipperEnds.instructions.join(' ')).toMatch(/fully closed/)
     expect(zipperEnds.instructions.join(' ')).toMatch(/middle/)
