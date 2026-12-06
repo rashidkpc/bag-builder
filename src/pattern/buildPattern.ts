@@ -1092,7 +1092,9 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         ...(velcroData.length > 0 ? ['velcro straps'] : []),
         ...(laceData.length > 0 ? ['lace tabs'] : []),
       ]
-      const hardwareInstructions: string[] = []
+      const hardwareInstructions: string[] = [
+        'All velcro and lace tabs will sit on the good side of the fabric, pointing inward. There should be nothing that extends beyond the edges of the fabric.',
+      ]
       if (laceData.length > 0) {
         let laceMarkLabel = 'the lace mark'
         if (laceIds.length === 1) {
@@ -1104,9 +1106,6 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           `Cut each lace tab to ${len(LACE_TAB_LENGTH_MM)}. Fold it in half. With the folded edge toward the bag centre and the free ends pointing outward, tack each lace loop at ${laceMarkLabel}. Use a smaller seam allowance as you'll go over these again when sewing the perimeter strip. When the bag is complete the ${len(LACE_TAB_LOOP_MM)} loop loses ${len(SA)} to the seam allowance, leaving a ${len(LACE_TAB_LOOP_MM - SA)} loop for the lace.`,
         )
       }
-      hardwareInstructions.push(
-        'The tab sits on the good/outside face of the panel.',
-      )
       if (velcroData.length > 0) {
         hardwareInstructions.push(
           'For velcro, orient the two side panels differently. With each panel good side up, sew the camera-side strap with the hook (rough) side up, and sew the non-camera-side strap with the loop (soft) side down. When the bag is mounted, this keeps the hook side facing away from clothing; any exposed velcro is the softer loop side.',

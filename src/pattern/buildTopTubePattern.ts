@@ -643,7 +643,7 @@ export function buildTopTubePatternDocument(
         summary:
           'Sew the velcro straps to both side panels at the marked positions.',
         instructions: [
-          'The tab sits on the good/outside face of the panel.',
+          'All velcro and lace tabs will sit on the good side of the fabric, pointing inward. There should be nothing that extends beyond the edges of the fabric.',
           'For velcro, orient the two side panels differently. With each panel good side up, sew the camera-side strap with the hook (rough) side up, and sew the non-camera-side strap with the loop (soft) side down. When the bag is mounted, this keeps the hook side facing away from clothing; any exposed velcro is the softer loop side.',
         ],
         pieceIds: [...cameraPieces, ...farPieces].map((piece) => piece.id),

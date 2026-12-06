@@ -610,6 +610,12 @@ describe('buildPatternDocument', () => {
     expect(hardware.bomItems).toEqual(
       expect.arrayContaining(['Velcro strap', 'Lace-on webbing tabs']),
     )
+    expect(hardware.instructions[0]).toContain(
+      'All velcro and lace tabs will sit on the good side of the fabric, pointing inward.',
+    )
+    expect(hardware.instructions[0]).toContain(
+      'nothing that extends beyond the edges of the fabric',
+    )
 
     const mark = result.document.assembly.find((step) => step.id === 'mark')!
     expect(mark.summary).toContain('bad side')

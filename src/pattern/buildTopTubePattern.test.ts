@@ -130,6 +130,12 @@ describe('buildTopTubePatternDocument', () => {
     const hardware = result.document.assembly.find(
       (step) => step.id === 'hardware',
     )!
+    expect(hardware.instructions[0]).toContain(
+      'All velcro and lace tabs will sit on the good side of the fabric, pointing inward.',
+    )
+    expect(hardware.instructions[0]).toContain(
+      'nothing that extends beyond the edges of the fabric',
+    )
     expect(hardware.instructions.join(' ')).toContain(
       'camera-side strap with the hook (rough) side up',
     )
