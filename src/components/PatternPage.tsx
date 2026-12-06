@@ -417,6 +417,11 @@ export function PatternPage({
               </p>
             )}
 
+            <p className="export-note">
+              A0 and A1 are intended for use with a projector, but can also be
+              printed with a large format printer
+            </p>
+
             <div className="export-panel-actions">
               <button
                 type="button"

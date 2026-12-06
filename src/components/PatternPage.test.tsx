@@ -120,6 +120,11 @@ describe('PatternPage', () => {
     expect(within(dialog).queryByLabelText('SVG')).toBeNull()
     expect(within(dialog).queryByLabelText('Annotations')).toBeNull()
     expect(within(dialog).getByLabelText('A4')).toBeTruthy()
+    expect(
+      within(dialog).getByText(
+        'A0 and A1 are intended for use with a projector, but can also be printed with a large format printer',
+      ),
+    ).toBeTruthy()
   })
 
   it('opens the export modal and shows rotation optimization for A0/A1', () => {

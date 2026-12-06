@@ -2607,6 +2607,13 @@
   margin: 4px 0 0;
 }
 
+.export-note {
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .export-panel-actions {
   display: flex;
   justify-content: flex-end;
