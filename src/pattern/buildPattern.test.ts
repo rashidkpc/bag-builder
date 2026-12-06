@@ -674,6 +674,15 @@ describe('buildPatternDocument', () => {
 
     expect(hardware.instructions.join(' ')).toMatch(/Cut each lace tab to 50 mm/)
     expect(hardware.instructions.join(' ')).toMatch(/15 mm loop for the lace/)
+    expect(hardware.instructions.join(' ')).toContain(
+      'camera-side strap with the hook (rough) side up',
+    )
+    expect(hardware.instructions.join(' ')).toContain(
+      'non-camera-side strap with the loop (soft) side down',
+    )
+    expect(hardware.instructions.join(' ')).toContain(
+      'keeps the hook side facing away from clothing',
+    )
   })
 
   it('places lace-tab marks on each split piece that contains a tab', () => {

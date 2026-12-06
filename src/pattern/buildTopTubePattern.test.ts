@@ -127,6 +127,19 @@ describe('buildTopTubePatternDocument', () => {
     expect(gusset.diagram).toBe('gusset')
     expect(gusset.pieceIds).toHaveLength(3)
 
+    const hardware = result.document.assembly.find(
+      (step) => step.id === 'hardware',
+    )!
+    expect(hardware.instructions.join(' ')).toContain(
+      'camera-side strap with the hook (rough) side up',
+    )
+    expect(hardware.instructions.join(' ')).toContain(
+      'non-camera-side strap with the loop (soft) side down',
+    )
+    expect(hardware.instructions.join(' ')).toContain(
+      'keeps the hook side facing away from clothing',
+    )
+
     expect(result.document.notes.join(' ')).toMatch(/zipper is on the gusset/i)
     expect(result.document.notes.join(' ')).toMatch(/single-layer/i)
   })
