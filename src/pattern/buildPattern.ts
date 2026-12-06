@@ -1093,11 +1093,6 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         ...(laceData.length > 0 ? ['lace tabs'] : []),
       ]
       const hardwareInstructions: string[] = []
-      if (velcroData.length > 0) {
-        hardwareInstructions.push(
-          'Fold each velcro strap in half at the mark. The folded edge points toward the bag centre and the free ends point outward.',
-        )
-      }
       if (laceData.length > 0) {
         hardwareInstructions.push(
           `Cut each lace tab to ${len(LACE_TAB_LENGTH_MM)}. Fold it in half at the mark, with the folded edge toward the bag centre and the free ends pointing outward. The ${len(LACE_TAB_LOOP_MM)} loop loses ${len(SA)} to the seam allowance, leaving a ${len(LACE_TAB_LOOP_MM - SA)} loop for the lace.`,
