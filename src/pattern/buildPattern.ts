@@ -1172,7 +1172,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           ? [
               'Sew in the direction that leaves the top-tube section for last when the hydration port is at the head tube.',
               `When you return to the port, trim the strip to leave about ${len(20)}: fold ${len(10)} under and overlap the starting end by about ${len(10)}. Instead of folding the end under, you can finish the raw trimmed edge with a short piece of binding.`,
-              'Finish sewing the end down over the start. This closes the strip loop and puts the overlap at the hydration port.',
+              'Finish sewing the end down over the start. This closes the strip loop and puts the overlap at the hydration port. Note that you won\'t sew across the short side of the strip at any point when assembling the bag with a hydration port, as that would close the port.',
             ]
           : [
               `Sew the full seam with a ${len(10)} allowance and join the strip ends at the marked join.`,
