@@ -119,12 +119,9 @@ line, outline, features, colours, dimensions and source photo.
 
 ## Related apps and projection
 
-[Pattern Projector](https://www.patternprojector.com/) is a separate app for projector
-calibration and pattern projection. Bag Builder's A0/A1 export options are mainly intended
-for projector use rather than home printing. Source is at
-[Pattern-Projector/pattern-projector](https://github.com/Pattern-Projector/pattern-projector);
-the offline Android fork is at
-[rashidkpc/pattern-projector-apk](https://github.com/rashidkpc/pattern-projector-apk).
+[Pattern Projector](https://github.com/rashidkpc/pattern-projector-apk) is a separate app
+for projector calibration and pattern projection. Bag Builder's A0/A1 export options are
+mainly intended for projector use rather than home printing.
 
 ## Roadmap
 
