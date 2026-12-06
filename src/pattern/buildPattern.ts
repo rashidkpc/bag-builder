@@ -1104,7 +1104,7 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
         )
       }
       hardwareInstructions.push(
-        'The tab sits on the good/outside face of the panel. Stitch through the fold with a box-X or bar tack.',
+        'The tab sits on the good/outside face of the panel.',
       )
       if (velcroData.length > 0) {
         hardwareInstructions.push(
