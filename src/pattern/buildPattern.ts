@@ -1111,9 +1111,6 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           'For velcro, orient the two side panels differently. With each panel good side up, sew the camera-side strap with the hook (rough) side up, and sew the non-camera-side strap with the loop (soft) side down. When the bag is mounted, this keeps the hook side facing away from clothing; any exposed velcro is the softer loop side.',
         )
       }
-      hardwareInstructions.push(
-        'Repeat the fold and stitching at the matching marks, keeping the hook side up on the camera side and the loop side down on the non-camera side.',
-      )
       assembly.push({
         id: 'hardware',
         title: 'Attach the body hardware',
