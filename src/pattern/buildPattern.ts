@@ -1094,8 +1094,14 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
       ]
       const hardwareInstructions: string[] = []
       if (laceData.length > 0) {
+        let laceMarkLabel = 'the lace mark'
+        if (laceIds.length === 1) {
+          laceMarkLabel = `an ${laceIds[0]} mark`
+        } else if (laceIds.length > 1) {
+          laceMarkLabel = `the ${laceIds.join(' / ')} marks`
+        }
         hardwareInstructions.push(
-          `Cut each lace tab to ${len(LACE_TAB_LENGTH_MM)}. Fold it in half at the mark, with the folded edge toward the bag centre and the free ends pointing outward. The ${len(LACE_TAB_LOOP_MM)} loop loses ${len(SA)} to the seam allowance, leaving a ${len(LACE_TAB_LOOP_MM - SA)} loop for the lace.`,
+          `Cut each lace tab to ${len(LACE_TAB_LENGTH_MM)}. Fold it in half. With the folded edge toward the bag centre and the free ends pointing outward, tack each lace loop at ${laceMarkLabel}. Use a smaller seam allowance as you'll go over these again when sewing the perimeter strip. When the bag is complete the ${len(LACE_TAB_LOOP_MM)} loop loses ${len(SA)} to the seam allowance, leaving a ${len(LACE_TAB_LOOP_MM - SA)} loop for the lace.`,
         )
       }
       hardwareInstructions.push(

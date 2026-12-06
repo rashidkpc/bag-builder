@@ -680,6 +680,16 @@ describe('buildPatternDocument', () => {
     expect(laceTabs.detail).toMatch(/\d+ mm of webbing/)
 
     expect(hardware.instructions.join(' ')).toMatch(/Cut each lace tab to 50 mm/)
+    expect(hardware.instructions.join(' ')).toContain(
+      'tack each lace loop at an L1 mark',
+    )
+    expect(hardware.instructions.join(' ')).toContain(
+      'smaller seam allowance',
+    )
+    expect(hardware.instructions.join(' ')).toContain('perimeter strip')
+    expect(hardware.instructions.join(' ')).toMatch(
+      /25 mm loop loses 10 mm to the seam allowance/,
+    )
     expect(hardware.instructions.join(' ')).toMatch(/15 mm loop for the lace/)
     expect(hardware.instructions.join(' ')).toContain(
       'camera-side strap with the hook (rough) side up',
