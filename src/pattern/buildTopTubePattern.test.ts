@@ -140,6 +140,12 @@ describe('buildTopTubePatternDocument', () => {
       'keeps the hook side facing away from clothing',
     )
 
+    const mark = result.document.assembly.find((step) => step.id === 'mark')!
+    expect(mark.instructions.join(' ')).toContain(
+      'On the bad side of both side panels',
+    )
+    expect(mark.instructions.join(' ')).not.toContain('good side')
+
     expect(result.document.notes.join(' ')).toMatch(/zipper is on the gusset/i)
     expect(result.document.notes.join(' ')).toMatch(/single-layer/i)
   })

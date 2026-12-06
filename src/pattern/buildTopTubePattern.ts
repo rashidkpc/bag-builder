@@ -619,8 +619,8 @@ export function buildTopTubePatternDocument(
           'Mark the velcro positions on both side panels and the corner and zipper notches on the gusset loop.',
         instructions: [
           velcroIds.length > 0
-            ? `On the good side of both side panels, mark every ${velcroIds.join(' / ')} position.`
-            : 'On the good side of both side panels, check the corner notches.',
+            ? `On the bad side of both side panels, mark every ${velcroIds.join(' / ')} position.`
+            : 'On the bad side of both side panels, check the corner notches.',
           'On the gusset loop, mark every corner notch and the two Z notches at the transverse seams.',
           'Transfer the notches to the foam or stiffener if you are using one.',
         ],

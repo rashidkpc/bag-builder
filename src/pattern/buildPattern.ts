@@ -1062,13 +1062,13 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
       title: 'Mark the hardware and strip checkpoints',
       summary:
         hardwareIds.length > 0
-          ? 'Mark the hardware positions and corner notches on the good side of both side panels and the perimeter strip.'
-          : 'Mark the strip corner notches and checkpoints on the good side of both side panels and the perimeter strip.',
+          ? 'Mark the hardware positions and corner notches on the bad side of both side panels and the perimeter strip.'
+          : 'Mark the strip corner notches and checkpoints on the bad side of both side panels and the perimeter strip.',
       instructions: [
         hardwareIds.length > 0
-          ? `On the good side of both side panels, mark every ${hardwareIds.join(' / ')} position.`
-          : 'On the good side of both side panels, check the notches and any placement marks.',
-        'On the good side of the inner strip, mark the matching hardware positions and every corner notch.',
+          ? `On the bad side of both side panels, mark every ${hardwareIds.join(' / ')} position.`
+          : 'On the bad side of both side panels, check the notches and any placement marks.',
+        'On the bad side of the inner strip, mark the matching hardware positions and every corner notch.',
         ...(hydrationPortMm
           ? [
               'Mark the hydration-port end and the overlap so the strip ends line up when you close the loop.',

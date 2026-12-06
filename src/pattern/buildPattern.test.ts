@@ -611,6 +611,13 @@ describe('buildPatternDocument', () => {
       expect.arrayContaining(['Velcro strap', 'Lace-on webbing tabs']),
     )
 
+    const mark = result.document.assembly.find((step) => step.id === 'mark')!
+    expect(mark.summary).toContain('bad side')
+    expect(mark.instructions.join(' ')).toContain(
+      'On the bad side of both side panels',
+    )
+    expect(mark.instructions.join(' ')).not.toContain('good side')
+
     const zipperEnds = result.document.assembly.find(
       (step) => step.id === 'zipper-ends',
     )!
