@@ -176,6 +176,32 @@ describe('buildPatternDocument', () => {
     const cut = result.document.assembly.find((step) => step.id === 'cut')!
     expect(cut.instructions.join(' ')).toMatch(/excess beyond the seam allowance/)
     expect(cut.instructions.join(' ')).toMatch(/sew them together/)
+    expect(cut.instructions.join(' ')).toMatch(
+      /only need to keep that excess on the end you will sew last/,
+    )
+    expect(cut.instructions.join(' ')).toMatch(/skip the excess entirely/)
+    expect(cut.instructions.join(' ')).toMatch(/very confident in your measuring and sewing/)
+    expect(cut.instructions.join(' ')).toMatch(/perimeter strip pattern is really just a guide/)
+    expect(cut.instructions.join(' ')).toMatch(/required width and length/)
+    const stripPiece = named(result.document.pieces, 'Perimeter strip')!
+    expect(cut.instructions[0]).toContain(
+      'Tape all pattern pages together and cut the required fabric pieces',
+    )
+    expect(cut.instructions[1]).toContain(
+      `length shown under the perimeter strip diagram is the cut length: ${Math.round(stripPiece.dimensions.cutWidthMm)} mm`,
+    )
+    expect(cut.instructions.join(' ')).toContain(
+      `length between the seam lines is ${Math.round(boundsOf(stripPiece.seam).width)} mm`,
+    )
+    expect(cut.instructions.join(' ')).toContain(
+      `strip width is ${Math.round(stripPiece.dimensions.cutHeightMm)} mm cut`,
+    )
+    expect(cut.instructions.join(' ')).toContain(
+      `${Math.round(stripPiece.dimensions.cutHeightMm - 2 * SEAM_ALLOWANCE_MM)} mm finished`,
+    )
+    expect(cut.instructions.join(' ')).toContain(
+      `${SEAM_ALLOWANCE_MM} mm seam allowance on each long edge`,
+    )
     expect(cut.newPieceIds).toBeUndefined()
 
     const joinCamera = result.document.assembly.find(

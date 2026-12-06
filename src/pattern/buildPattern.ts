@@ -948,11 +948,13 @@ export function buildPatternDocument(input: BuildPatternInput): PatternBuildResu
           `Tape the pattern pieces together, cut the fabric and piece the outer and inner perimeter strips if needed. The strip pattern includes ${len(STRIP_EXCESS_MM)} of excess at each end.`,
         instructions: [
           `Tape all pattern pages together and cut the required fabric pieces in the quantities shown. Keep the ${len(10)} seam allowance on the solid cut line.`,
+          `The length shown under the perimeter strip diagram is the cut length: ${len(stripCutRight)}. It includes the ${len(SA)} seam allowance and the ${len(STRIP_EXCESS_MM)} excess at each end; the length between the seam lines is ${len(stripLengthMm)}, including any hydration-port overlap. The strip width is ${len(stripCutWidth)} cut: ${len(thicknessMm)} finished plus ${len(SA)} seam allowance on each long edge.`,
           'If your fabric is not long or wide enough to cut the perimeter strip in one piece, cut several sections and sew them together until both the outer and inner strips are long enough.',
           'The inner and outer perimeter strips must be continuous at this point.',
-          `The perimeter strip pattern already includes ${len(STRIP_EXCESS_MM)} of excess beyond the seam allowance at each end, marked with cross-hatching. Cut through it and trim the excess when you close the loop at the hydration port.`,
+          `The perimeter strip pattern already includes ${len(STRIP_EXCESS_MM)} of excess beyond the seam allowance at each end, marked with cross-hatching. You only need to keep that excess on the end you will sew last; on the other end, cut along the edge of the cross-hatched zone, leaving the seam allowance. The excess on the last end gives you room to adjust the final overlap. If you are very confident in your measuring and sewing, you can trim both ends back to the seam-allowance line and skip the excess entirely. Trim any remaining excess when you close the loop${hydrationPortMm ? ' at the hydration port' : ''}.`,
           'Cut the padding. It can be several pieces because it will be glued to the fabric.',
           'Transfer the notches.',
+          `The perimeter strip pattern is really just a guide: you do not need to cut the strip from the pattern. Measure the required width and length and cut the fabric directly. Nothing gets sewn directly to the strip pattern edge anyway, so it does not need to match the paper exactly.`,
         ],
         pieceIds: pieces.map((piece) => piece.id),
         bomItems: [
