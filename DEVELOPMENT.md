@@ -93,22 +93,20 @@ Pattern documents are built from `src/pattern/buildPattern.ts` for frame bags an
 - The assembly tutorial is generated from the current bag and pattern data, so optional
   steps disappear when the bag has no garage, splits or hardware.
 
-## PDF and SVG export
+## PDF export
 
-Choose **A4**, **US Letter**, **A1** or **A0** beside the mirror toggle and click
-**Download PDF**. Pages are laid out at 100% actual size with a 10 mm printer-safe
-margin. A4 and Letter pages are tiled automatically; each piece chooses portrait or
-landscape, whichever needs fewer pages, and large pieces are split with a 10 mm overlap.
-A0 and A1 export on landscape sheets, pack pieces into each sheet as efficiently as
-possible and keep each sheet to a single fabric colour. Oversized pieces such as the
-perimeter strip are still tiled across sheets. Oversized pieces split into parts include
-a 10 mm overlap band, marked with cross-hatching and an **OVERLAP** label. Tiled pages
-include overlap guides, page/tile labels and corner alignment marks. Solid lines are cut
-lines and dashed lines are seam lines.
+Open the export modal, choose **A4**, **US Letter**, **A1** or **A0**, and click
+**Pattern PDF**. Pages are laid out at 100% actual size with a 10 mm printer-safe margin.
+A4 and Letter pages are tiled automatically; each piece chooses portrait or landscape,
+whichever needs fewer pages, and large pieces are split with a 10 mm overlap. A0 and A1
+export on landscape sheets, pack pieces into each sheet as efficiently as possible and
+keep each sheet to a single fabric colour. Oversized pieces such as the perimeter strip
+are still tiled across sheets. Oversized pieces split into parts include a 10 mm overlap
+band, marked with cross-hatching and an **OVERLAP** label. Tiled pages include overlap
+guides, page/tile labels and corner alignment marks. Solid lines are cut lines and dashed
+lines are seam lines.
 
-SVG export has optional annotations for piece IDs, notch and hardware labels and seam
-lines, plus a rotation-optimization option for projector-friendly layouts. Rotation
-optimization does not preserve grain or weave direction.
+The SVG generator in `src/pattern/patternSvg.ts` is currently not exposed in the UI.
 
 ## Persistence
 

@@ -111,26 +111,15 @@ describe('PatternPage', () => {
     expect(screen.queryByLabelText('Mirror splits to far side')).toBeNull()
   })
 
-  it('offers an SVG export with an annotations toggle', () => {
+  it('offers only PDF export', () => {
     render(<PatternPage onBack={() => {}} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Pattern PDF' }))
     const dialog = screen.getByRole('dialog', { name: 'Export pattern' })
-    fireEvent.click(within(dialog).getByLabelText('SVG'))
 
-    expect(within(dialog).queryByLabelText('A4')).toBeNull()
-    expect(within(dialog).queryByLabelText('Separate by colour')).toBeNull()
-    const annotations = within(dialog).getByLabelText(
-      'Annotations',
-    ) as HTMLInputElement
-    expect(annotations.checked).toBe(true)
-    expect(
-      within(dialog).getByRole('button', { name: 'Pattern SVG' }),
-    ).toBeTruthy()
-
-    fireEvent.click(within(dialog).getByLabelText('PDF'))
-    expect(within(dialog).getByLabelText('A4')).toBeTruthy()
+    expect(within(dialog).queryByLabelText('SVG')).toBeNull()
     expect(within(dialog).queryByLabelText('Annotations')).toBeNull()
+    expect(within(dialog).getByLabelText('A4')).toBeTruthy()
   })
 
   it('opens the export modal and shows rotation optimization for A0/A1', () => {
