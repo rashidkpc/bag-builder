@@ -153,8 +153,9 @@ export interface BagFeature {
    */
   widthMm?: number
   /**
-   * Lace-on only: target centre-to-centre tab spacing in mm. Defaults to
-   * `LACE_TARGET_SPACING_MM`; the actual spacing is fitted to the edge.
+   * Lace-on only: exact target centre-to-centre tab spacing in mm. Defaults to
+   * `LACE_TARGET_SPACING_MM`; any unused edge length is shared between the end
+   * margins.
    */
   spacingMm?: number
   /**

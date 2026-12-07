@@ -28,7 +28,7 @@ export interface LaceTab {
 
 export interface LaceOnLayout {
   edge: number
-  /** Actual centre-to-centre spacing after fitting the edge. */
+  /** Exact target centre-to-centre spacing. */
   spacing: number
   tabs: LaceTab[]
   /** Unit normal pointing away from the bag interior. */
@@ -37,13 +37,22 @@ export interface LaceOnLayout {
 }
 
 /**
- * Evenly spaced lace-on webbing tabs along the edge nearest `at`, leaving
- * `margin` clear at each end. Returns null if the edge can't fit at least two
- * non-overlapping tabs.
+ * Evenly spaced lace-on webbing tabs along the edge nearest `at`, with the
+ * requested centre-to-centre spacing. Any extra room is shared between the end
+ * margins. Returns null if the edge can't fit at least two non-overlapping tabs.
  */
 export function laceOnLayout(poly: Pt[], at: Pt, params: LaceLayoutParams): LaceOnLayout | null {
   const n = poly.length
   if (n < 3) return null
+  if (
+    !Number.isFinite(params.margin) || params.margin < 0 ||
+    !Number.isFinite(params.tabWidth) || !(params.tabWidth > 0) ||
+    !Number.isFinite(params.targetSpacing) || !(params.targetSpacing > 0) ||
+    !Number.isFinite(params.depth) || !(params.depth > 0) ||
+    params.targetSpacing < params.tabWidth
+  ) {
+    return null
+  }
 
   const hit = nearestOnBoundary(poly, at)
   if (!hit) return null
@@ -60,10 +69,9 @@ export function laceOnLayout(poly: Pt[], at: Pt, params: LaceLayoutParams): Lace
   const centreSpan = edgeLength - 2 * params.margin - params.tabWidth
   if (!(centreSpan >= params.tabWidth)) return null
 
-  let gaps = Math.round(centreSpan / params.targetSpacing)
-  if (gaps < 1) gaps = 1
-  const spacing = centreSpan / gaps
-  if (!(spacing >= params.tabWidth)) return null
+  const gaps = Math.floor(centreSpan / params.targetSpacing + 1e-10)
+  if (gaps < 1) return null
+  const spacing = params.targetSpacing
 
   let normal = { x: -dir.y, y: dir.x }
   const probe = { x: hit.point.x + normal.x, y: hit.point.y + normal.y }
@@ -71,7 +79,8 @@ export function laceOnLayout(poly: Pt[], at: Pt, params: LaceLayoutParams): Lace
 
   const count = gaps + 1
   const half = params.tabWidth / 2
-  const firstCenter = params.margin + half
+  const unusedSpan = centreSpan - gaps * spacing
+  const firstCenter = params.margin + half + unusedSpan / 2
   const tabs: LaceTab[] = []
   for (let i = 0; i < count; i++) {
     const along = firstCenter + i * spacing

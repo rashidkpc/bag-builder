@@ -22,7 +22,7 @@ const rectangle = [
 ]
 
 describe('laceOnLayout', () => {
-  it('spreads tabs along the edge, inset by the margin at both ends', () => {
+  it('uses the target spacing and shares leftover room between the end margins', () => {
     const layout = laceOnLayout(rectangle, { x: 150, y: 0 }, params)
     expect(layout).not.toBeNull()
     if (!layout) return
@@ -32,16 +32,18 @@ describe('laceOnLayout', () => {
 
     const first = layout.tabs[0]
     const last = layout.tabs[layout.tabs.length - 1]
-    // First tab's near edge sits exactly at the margin.
-    expect(Math.min(...first.corners.map((c) => c.x))).toBeCloseTo(LACE_MARGIN_MM, 6)
-    // Last tab's far edge sits exactly at the opposite margin.
-    expect(Math.max(...last.corners.map((c) => c.x))).toBeCloseTo(300 - LACE_MARGIN_MM, 6)
+    const firstMargin = Math.min(...first.corners.map((c) => c.x))
+    const lastMargin = 300 - Math.max(...last.corners.map((c) => c.x))
+    expect(firstMargin).toBeGreaterThanOrEqual(LACE_MARGIN_MM)
+    expect(lastMargin).toBeGreaterThanOrEqual(LACE_MARGIN_MM)
+    expect(firstMargin).toBeCloseTo(lastMargin, 6)
 
-    // Even centre-to-centre spacing.
+    // Every centre-to-centre interval matches the requested target.
     for (let i = 1; i < layout.tabs.length; i++) {
       const dx = layout.tabs[i].center.x - layout.tabs[i - 1].center.x
-      expect(dx).toBeCloseTo(layout.spacing, 6)
+      expect(dx).toBeCloseTo(params.targetSpacing, 6)
     }
+    expect(layout.spacing).toBe(params.targetSpacing)
   })
 
   it('fits exactly two tabs on a short edge', () => {
@@ -51,9 +53,35 @@ describe('laceOnLayout', () => {
       { x: 80, y: 100 },
       { x: 0, y: 100 },
     ]
-    const layout = laceOnLayout(short, { x: 40, y: 0 }, params)
+    const layout = laceOnLayout(short, { x: 40, y: 0 }, {
+      ...params,
+      targetSpacing: LACE_TAB_WIDTH_MM,
+    })
     expect(layout).not.toBeNull()
     expect(layout?.tabs).toHaveLength(2)
+  })
+
+  it('keeps the requested spacing through a tab-count change', () => {
+    const edgeLength = 550 + 2 * LACE_MARGIN_MM + LACE_TAB_WIDTH_MM
+    const longRectangle = [
+      { x: 0, y: 0 },
+      { x: edgeLength, y: 0 },
+      { x: edgeLength, y: 100 },
+      { x: 0, y: 100 },
+    ]
+    const at78 = laceOnLayout(longRectangle, { x: edgeLength / 2, y: 0 }, {
+      ...params,
+      targetSpacing: 78,
+    })
+    const at79 = laceOnLayout(longRectangle, { x: edgeLength / 2, y: 0 }, {
+      ...params,
+      targetSpacing: 79,
+    })
+
+    expect(at78?.tabs).toHaveLength(8)
+    expect(at78?.spacing).toBe(78)
+    expect(at79?.tabs).toHaveLength(7)
+    expect(at79?.spacing).toBe(79)
   })
 
   it('returns null when two tabs cannot fit', () => {

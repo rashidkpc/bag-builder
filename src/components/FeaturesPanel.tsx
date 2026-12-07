@@ -730,8 +730,8 @@ export function FeaturesPanel() {
           />
         </label>
         <p className="hint">
-          Target centre-to-centre spacing. The actual spacing may shift slightly
-          so the tabs fit the edge evenly.
+          Exact centre-to-centre spacing. Any extra room is shared between the
+          margins at both ends of the edge.
         </p>
         <p className="readout">
           {layout
@@ -773,9 +773,10 @@ export function FeaturesPanel() {
             <p className="hint">
               {formatLength(LACE_TAB_WIDTH_MM, units)} webbing,{' '}
               {formatLength(LACE_TARGET_SPACING_MM, units)} target
-              centre-to-centre spacing, {formatLength(LACE_MARGIN_MM, units)}{' '}
-              from each end. The actual spacing may shift slightly so the tabs fit
-              the edge evenly. Edges with velcro or another lace-on can't be used.
+              centre-to-centre spacing, at least{' '}
+              {formatLength(LACE_MARGIN_MM, units)} from each end. Extra room is
+              shared between the end margins. Edges with velcro or another
+              lace-on can't be used.
             </p>
           )}
           {pending.kind === 'hydration-port' && (
