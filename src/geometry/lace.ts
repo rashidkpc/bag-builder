@@ -28,7 +28,7 @@ export interface LaceTab {
 
 export interface LaceOnLayout {
   edge: number
-  /** Exact target centre-to-centre spacing. */
+  /** Actual centre-to-centre spacing, as close to the target as possible. */
   spacing: number
   tabs: LaceTab[]
   /** Unit normal pointing away from the bag interior. */
@@ -37,9 +37,10 @@ export interface LaceOnLayout {
 }
 
 /**
- * Evenly spaced lace-on webbing tabs along the edge nearest `at`, with the
- * requested centre-to-centre spacing. Any extra room is shared between the end
- * margins. Returns null if the edge can't fit at least two non-overlapping tabs.
+ * Evenly spaced lace-on webbing tabs along the edge nearest `at`. The first
+ * and last tabs stay fixed at the requested end margins; the number of gaps is
+ * chosen to make their even spacing as close to the target as possible.
+ * Returns null if the edge can't fit at least two non-overlapping tabs.
  */
 export function laceOnLayout(poly: Pt[], at: Pt, params: LaceLayoutParams): LaceOnLayout | null {
   const n = poly.length
@@ -48,8 +49,7 @@ export function laceOnLayout(poly: Pt[], at: Pt, params: LaceLayoutParams): Lace
     !Number.isFinite(params.margin) || params.margin < 0 ||
     !Number.isFinite(params.tabWidth) || !(params.tabWidth > 0) ||
     !Number.isFinite(params.targetSpacing) || !(params.targetSpacing > 0) ||
-    !Number.isFinite(params.depth) || !(params.depth > 0) ||
-    params.targetSpacing < params.tabWidth
+    !Number.isFinite(params.depth) || !(params.depth > 0)
   ) {
     return null
   }
@@ -69,9 +69,21 @@ export function laceOnLayout(poly: Pt[], at: Pt, params: LaceLayoutParams): Lace
   const centreSpan = edgeLength - 2 * params.margin - params.tabWidth
   if (!(centreSpan >= params.tabWidth)) return null
 
-  const gaps = Math.floor(centreSpan / params.targetSpacing + 1e-10)
-  if (gaps < 1) return null
-  const spacing = params.targetSpacing
+  const maxGaps = Math.floor(centreSpan / params.tabWidth + 1e-10)
+  if (maxGaps < 1) return null
+
+  const idealGaps = centreSpan / params.targetSpacing
+  const fewerGaps = Math.max(1, Math.min(maxGaps, Math.floor(idealGaps)))
+  const moreGaps = Math.max(1, Math.min(maxGaps, Math.ceil(idealGaps)))
+  const fewerGapsSpacing = centreSpan / fewerGaps
+  const moreGapsSpacing = centreSpan / moreGaps
+  // On an exact tie, prefer the wider spacing (fewer gaps).
+  const gaps =
+    Math.abs(moreGapsSpacing - params.targetSpacing) <
+    Math.abs(fewerGapsSpacing - params.targetSpacing)
+      ? moreGaps
+      : fewerGaps
+  const spacing = centreSpan / gaps
 
   let normal = { x: -dir.y, y: dir.x }
   const probe = { x: hit.point.x + normal.x, y: hit.point.y + normal.y }
@@ -79,8 +91,7 @@ export function laceOnLayout(poly: Pt[], at: Pt, params: LaceLayoutParams): Lace
 
   const count = gaps + 1
   const half = params.tabWidth / 2
-  const unusedSpan = centreSpan - gaps * spacing
-  const firstCenter = params.margin + half + unusedSpan / 2
+  const firstCenter = params.margin + half
   const tabs: LaceTab[] = []
   for (let i = 0; i < count; i++) {
     const along = firstCenter + i * spacing

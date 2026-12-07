@@ -174,7 +174,8 @@ describe('FeaturesPanel body editor', () => {
 
     const input = screen.getByLabelText('Target spacing (mm)') as HTMLInputElement
     expect(input.value).toBe('75')
-    expect(screen.getByText(/Exact centre-to-centre spacing/i)).toBeTruthy()
+    expect(screen.getByText(/Target centre-to-centre spacing/i)).toBeTruthy()
+    expect(screen.getByText('7 tabs · actual 72 mm apart')).toBeTruthy()
 
     fireEvent.change(input, { target: { value: '100' } })
     expect(useProjectStore.getState().features[0].spacingMm).toBe(100)

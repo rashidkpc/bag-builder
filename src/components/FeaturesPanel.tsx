@@ -730,13 +730,14 @@ export function FeaturesPanel() {
           />
         </label>
         <p className="hint">
-          Exact centre-to-centre spacing. Any extra room is shared between the
-          margins at both ends of the edge.
+          Target centre-to-centre spacing. The end tabs stay fixed at the
+          margins; any middle tabs are spaced evenly to get as close to the
+          target as possible.
         </p>
         <p className="readout">
-          {layout
+          {layout && mmPerPx
             ? `${tabCount} tab${tabCount === 1 ? '' : 's'} · actual ${formatLength(
-                layout.spacing,
+                layout.spacing * mmPerPx,
                 units,
               )} apart`
             : 'Tabs fit to the selected edge.'}
@@ -774,8 +775,9 @@ export function FeaturesPanel() {
               {formatLength(LACE_TAB_WIDTH_MM, units)} webbing,{' '}
               {formatLength(LACE_TARGET_SPACING_MM, units)} target
               centre-to-centre spacing, at least{' '}
-              {formatLength(LACE_MARGIN_MM, units)} from each end. Extra room is
-              shared between the end margins. Edges with velcro or another
+              {formatLength(LACE_MARGIN_MM, units)} from each end. End tabs stay
+              fixed at those margins; any middle tabs are spaced evenly to get
+              as close to the target as possible. Edges with velcro or another
               lace-on can't be used.
             </p>
           )}
