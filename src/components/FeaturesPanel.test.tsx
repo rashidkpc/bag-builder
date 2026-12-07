@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { FEATURE_FLAGS } from '../featureFlags'
 import { FeaturesPanel } from './FeaturesPanel'
 import { useProjectStore } from '../store/project'
+import { useUnitStore } from '../store/units'
 
 describe('FeaturesPanel body editor', () => {
   afterEach(() => cleanup())
@@ -177,6 +178,36 @@ describe('FeaturesPanel body editor', () => {
 
     fireEvent.change(input, { target: { value: '100' } })
     expect(useProjectStore.getState().features[0].spacingMm).toBe(100)
+  })
+
+  it('keeps decimal imperial width input intact while typing', () => {
+    useUnitStore.setState({ units: 'imperial' })
+    useProjectStore.setState({
+      features: [
+        {
+          id: 'velcro-1',
+          kind: 'velcro-strap',
+          points: [{ x: 50, y: 0 }],
+          widthMm: 50.8,
+        },
+      ],
+      editingTarget: { kind: 'feature', id: 'velcro-1' },
+    })
+
+    render(<FeaturesPanel />)
+
+    const input = screen.getByLabelText('Strap width (in)') as HTMLInputElement
+    expect(input.value).toBe('2')
+
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '1.' } })
+    expect(input.value).toBe('1.')
+
+    fireEvent.change(input, { target: { value: '1.5' } })
+    expect(input.value).toBe('1.5')
+    expect(
+      useProjectStore.getState().features[0].widthMm,
+    ).toBeCloseTo(38.1, 6)
   })
 
   it('shows only the zipper distance from the edge in the feature list', () => {

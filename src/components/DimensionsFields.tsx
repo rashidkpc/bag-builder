@@ -6,14 +6,9 @@ import {
   mmPerPxFromReferenceLine,
   referenceLineComplete,
 } from '../model'
-import {
-  formatLength,
-  inputLengthValue,
-  inputStep,
-  parseInputLength,
-  unitLabel,
-} from '../lib/units'
+import { formatLength, unitLabel } from '../lib/units'
 import { fmtVolume } from '../lib/format'
+import { LengthInput } from './LengthInput'
 
 /**
  * Bag depth controls, embedded in the bag body editor. The reference line sets
@@ -60,18 +55,10 @@ export function DimensionsFields() {
 
       <label className="field">
         <span>{isTopTube ? 'Width' : 'Thickness'} ({label})</span>
-        <input
-          type="number"
-          min={units === 'metric' ? 1 : 1 / 16}
-          step={inputStep(units)}
-          value={
-            Number.isFinite(thicknessMm)
-              ? inputLengthValue(thicknessMm, units)
-              : ''
-          }
-          onChange={(e) =>
-            setThickness(parseInputLength(e.target.value, units))
-          }
+        <LengthInput
+          valueMm={thicknessMm}
+          units={units}
+          onChange={setThickness}
         />
       </label>
       <p className="muted">

@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { useProjectStore } from '../store/project'
 import { useUnitStore } from '../store/units'
 import {
@@ -6,11 +5,8 @@ import {
   referenceLineComplete,
   referenceLinePx,
 } from '../model'
-import {
-  inputLengthValue,
-  parseInputLength,
-  unitLabel,
-} from '../lib/units'
+import { unitLabel } from '../lib/units'
+import { LengthInput } from './LengthInput'
 
 /** Draw, measure and re-draw the required reference line. */
 export function ReferenceLineFields() {
@@ -25,25 +21,6 @@ export function ReferenceLineFields() {
   const complete = referenceLineComplete(referenceLine)
   const mmPerPx = mmPerPxFromReferenceLine(referenceLine)
   const px = referenceLinePx(referenceLine)
-  const [lengthStr, setLengthStr] = useState(() =>
-    referenceLine && referenceLine.lengthMm > 0
-      ? inputLengthValue(referenceLine.lengthMm, units)
-      : '',
-  )
-
-  useEffect(() => {
-    setLengthStr(
-      referenceLine && referenceLine.lengthMm > 0
-        ? inputLengthValue(referenceLine.lengthMm, units)
-        : '',
-    )
-  }, [referenceLine?.lengthMm, units])
-
-  const handleLength = (raw: string) => {
-    setLengthStr(raw)
-    const parsed = parseInputLength(raw, units)
-    if (Number.isFinite(parsed) && parsed > 0) setReferenceLength(parsed)
-  }
 
   return (
     <>
@@ -64,11 +41,13 @@ export function ReferenceLineFields() {
         <>
           <label className="field">
             <span>Measured length ({label})</span>
-            <input
+            <LengthInput
               id="reference-length"
-              inputMode="decimal"
-              value={lengthStr}
-              onChange={(e) => handleLength(e.target.value)}
+              valueMm={referenceLine.lengthMm > 0 ? referenceLine.lengthMm : NaN}
+              units={units}
+              onChange={(value) => {
+                if (value > 0) setReferenceLength(value)
+              }}
             />
           </label>
           <p className="readout">

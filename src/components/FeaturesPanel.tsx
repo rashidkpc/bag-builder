@@ -40,14 +40,7 @@ import {
 } from '../model'
 import type { BagFeature } from '../model'
 import type { Pt } from '../geometry/types'
-import {
-  formatLength,
-  inputLengthValue,
-  inputStep,
-  parseInputLength,
-  unitLabel,
-  type UnitSystem,
-} from '../lib/units'
+import { formatLength, unitLabel, type UnitSystem } from '../lib/units'
 import {
   DEFAULT_COLORS,
   HYDRATION_PORT_COLOR,
@@ -60,6 +53,7 @@ import { fmtVolume, round1 } from '../lib/format'
 import { BodyEdgeTable } from './BodyEdgeTable'
 import { BodyEditorGuide } from './BodyEditorGuide'
 import { DimensionsFields } from './DimensionsFields'
+import { LengthInput } from './LengthInput'
 import { ReferenceLineFields } from './ReferenceLineFields'
 
 function colorForFeature(feature: BagFeature, patternColors: Record<string, string>): string {
@@ -176,13 +170,7 @@ function ZipperWidthField({
       </p>
       <label className="field">
         <span>Zipper tape width ({unitLabel(units)})</span>
-        <input
-          type="number"
-          min={units === 'metric' ? 1 : 1 / 16}
-          step={inputStep(units)}
-          value={inputLengthValue(widthMm, units)}
-          onChange={(e) => onChange(parseInputLength(e.target.value, units))}
-        />
+        <LengthInput valueMm={widthMm} units={units} onChange={onChange} />
       </label>
     </>
   )
@@ -431,17 +419,10 @@ export function FeaturesPanel() {
           )}
           <label className="field">
             <span>Fabric at each end ({label})</span>
-            <input
-              type="number"
-              min={0}
-              step={inputStep(units)}
-              value={inputLengthValue(endFabricMm, units)}
-              onChange={(e) =>
-                setZipperEndFabric(
-                  feature.id,
-                  parseInputLength(e.target.value, units),
-                )
-              }
+            <LengthInput
+              valueMm={endFabricMm}
+              units={units}
+              onChange={(value) => setZipperEndFabric(feature.id, value)}
             />
           </label>
           <p className="hint">
@@ -456,17 +437,10 @@ export function FeaturesPanel() {
           )}
           <label className="field">
             <span>Inset from top edge ({label})</span>
-            <input
-              type="number"
-              min={units === 'metric' ? 1 : 1 / 16}
-              step={inputStep(units)}
-              value={inputLengthValue(effectiveZipperInsetMm(feature), units)}
-              onChange={(e) =>
-                setZipperInset(
-                  feature.id,
-                  parseInputLength(e.target.value, units),
-                )
-              }
+            <LengthInput
+              valueMm={effectiveZipperInsetMm(feature)}
+              units={units}
+              onChange={(value) => setZipperInset(feature.id, value)}
             />
           </label>
           <p className="hint">Or drag the zipper line up or down on the photo.</p>
@@ -529,17 +503,10 @@ export function FeaturesPanel() {
         <>
           <label className="field">
             <span>Garage length ({label})</span>
-            <input
-              type="number"
-              min={units === 'metric' ? 5 : 3 / 16}
-              step={inputStep(units)}
-              value={inputLengthValue(lengthMm, units)}
-              onChange={(e) =>
-                setGarageLength(
-                  feature.id,
-                  parseInputLength(e.target.value, units),
-                )
-              }
+            <LengthInput
+              valueMm={lengthMm}
+              units={units}
+              onChange={(value) => setGarageLength(feature.id, value)}
             />
           </label>
           <label className="field">
@@ -567,20 +534,10 @@ export function FeaturesPanel() {
         <>
           <label className="field">
             <span>Webbing width ({label})</span>
-            <input
-              type="number"
-              min={units === 'metric' ? 5 : 3 / 16}
-              step={inputStep(units)}
-              value={inputLengthValue(
-                feature.widthMm ?? PULL_TAB_WIDTH_MM,
-                units,
-              )}
-              onChange={(e) =>
-                setFeatureWidth(
-                  feature.id,
-                  parseInputLength(e.target.value, units),
-                )
-              }
+            <LengthInput
+              valueMm={feature.widthMm ?? PULL_TAB_WIDTH_MM}
+              units={units}
+              onChange={(value) => setFeatureWidth(feature.id, value)}
             />
           </label>
           <p className="readout">
@@ -630,17 +587,10 @@ export function FeaturesPanel() {
         <>
           <label className="field">
             <span>Strap width ({label})</span>
-            <input
-              type="number"
-              min={units === 'metric' ? 1 : 1 / 16}
-              step={inputStep(units)}
-              value={inputLengthValue(feature.widthMm ?? velcroWidthMm, units)}
-              onChange={(e) =>
-                setFeatureWidth(
-                  feature.id,
-                  parseInputLength(e.target.value, units),
-                )
-              }
+            <LengthInput
+              valueMm={feature.widthMm ?? velcroWidthMm}
+              units={units}
+              onChange={(value) => setFeatureWidth(feature.id, value)}
             />
           </label>
           <p className="hint">
@@ -762,17 +712,10 @@ export function FeaturesPanel() {
       <>
         <label className="field">
           <span>Tab width ({label})</span>
-          <input
-            type="number"
-            min={units === 'metric' ? 1 : 1 / 16}
-            step={inputStep(units)}
-            value={inputLengthValue(tabWidthMm, units)}
-            onChange={(e) =>
-              setFeatureWidth(
-                feature.id,
-                parseInputLength(e.target.value, units),
-              )
-            }
+          <LengthInput
+            valueMm={tabWidthMm}
+            units={units}
+            onChange={(value) => setFeatureWidth(feature.id, value)}
           />
         </label>
         <p className="hint">
@@ -780,17 +723,10 @@ export function FeaturesPanel() {
         </p>
         <label className="field">
           <span>Target spacing ({label})</span>
-          <input
-            type="number"
-            min={units === 'metric' ? Math.ceil(LACE_TAB_WIDTH_MM) + 1 : 13 / 16}
-            step={inputStep(units)}
-            value={inputLengthValue(targetSpacing, units)}
-            onChange={(e) =>
-              setFeatureSpacing(
-                feature.id,
-                parseInputLength(e.target.value, units),
-              )
-            }
+          <LengthInput
+            valueMm={targetSpacing}
+            units={units}
+            onChange={(value) => setFeatureSpacing(feature.id, value)}
           />
         </label>
         <p className="hint">
@@ -823,13 +759,10 @@ export function FeaturesPanel() {
           {pending.kind === 'velcro-strap' && (
             <label className="field">
               <span>{pending.editId ? 'Strap width' : 'Default strap width'} ({label})</span>
-              <input
-                type="number"
-                min={units === 'metric' ? 1 : 1 / 16}
-                step={inputStep(units)}
-                value={inputLengthValue(pendingVelcroWidth, units)}
-                onChange={(e) => {
-                  const value = parseInputLength(e.target.value, units)
+              <LengthInput
+                valueMm={pendingVelcroWidth}
+                units={units}
+                onChange={(value) => {
                   if (pending.editId) setFeatureWidth(pending.editId, value)
                   else setVelcroWidth(value)
                 }}
