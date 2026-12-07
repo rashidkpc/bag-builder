@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  MM_PER_INCH,
   inputLengthValue,
+  inputStep,
   parseInputLength,
   type UnitSystem,
 } from '../lib/units'
@@ -57,7 +59,23 @@ export function LengthInput({
       }}
       onBlur={() => setFocused(false)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') event.currentTarget.blur()
+        if (event.key === 'Enter') {
+          event.currentTarget.blur()
+          return
+        }
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+
+        event.preventDefault()
+        const parsedDraft = parseInputLength(draft, units)
+        const baseMm = Number.isFinite(parsedDraft) ? parsedDraft : valueMm
+        if (!Number.isFinite(baseMm)) return
+
+        const stepMm =
+          inputStep(units) * (units === 'metric' ? 1 : MM_PER_INCH)
+        const nextMm =
+          baseMm + (event.key === 'ArrowUp' ? stepMm : -stepMm)
+        onChange(nextMm)
+        setDraft(formattedLength(nextMm, units))
       }}
     />
   )

@@ -50,6 +50,22 @@ describe('LengthInput', () => {
     expect(onChange.mock.lastCall?.[0]).toBeCloseTo(76.2, 6)
   })
 
+  it('steps with the arrow keys in the current unit', () => {
+    const onChange = vi.fn()
+    render(<LengthInput valueMm={25.4} units="imperial" onChange={onChange} />)
+    const input = screen.getByRole('textbox') as HTMLInputElement
+
+    fireEvent.focus(input)
+    fireEvent.keyDown(input, { key: 'ArrowUp' })
+
+    expect(input.value).toBe('1.0625')
+    expect(onChange.mock.lastCall?.[0]).toBeCloseTo(26.9875, 6)
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(input.value).toBe('1')
+    expect(onChange.mock.lastCall?.[0]).toBeCloseTo(25.4, 6)
+  })
+
   it('keeps a trailing decimal in metric mode', () => {
     const onChange = vi.fn()
     render(<LengthInput valueMm={38} units="metric" onChange={onChange} />)
